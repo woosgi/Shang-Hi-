@@ -704,6 +704,7 @@
     T.from = null;
     T.route = null; T.pos = null; T.err = ''; T.started = false; T.state = 'ready'; T.tooFar = false;
     T.hist = []; T.warnAt = {}; T.lastReroute = 0; T.lastReroutePos = null; T.view = 'route'; T.field = null; T.picking = null;
+    T.snap = 'mid';
     renderScreen();
     document.body.classList.add('locked');
     if (p && !T.place) {
@@ -720,7 +721,7 @@
     clearTimeout(T.slowTimer);
     if (T.map) { try { T.map.destroy(); } catch (e) { } T.map = null; }
     var s = $('#screen');
-    s.hidden = true; s.innerHTML = '';
+    s.hidden = true; s.innerHTML = ''; s.classList.remove('rtscreen');
     T.started = false; T.route = null; T.field = null;
     document.body.classList.remove('locked');
   }
@@ -729,24 +730,133 @@
   function renderScreen() {
     var s = $('#screen');
     s.hidden = false;
+    s.classList.add('rtscreen');
     if (T.map) { try { T.map.destroy(); } catch (e) { } T.map = null; }
+    T.mapGen = (T.mapGen || 0) + 1;
     s.innerHTML =
-      '<div class="s-top">' +
-      '<button class="back" data-act="close-screen" aria-label="뒤로">‹</button>' +
-      '<div class="rt-modes">' +
-      '<button class="rt-mode' + (T.mode === 'walk' ? ' on' : '') + '" data-act="rt-mode" data-mode="walk">🚶 도보</button>' +
-      '<button class="rt-mode' + (T.mode === 'taxi' ? ' on' : '') + '" data-act="rt-mode" data-mode="taxi">🚕 택시</button>' +
-      '</div><div class="grow"></div>' +
-      '<button class="s-act" data-act="' + (T.mode === 'taxi' ? 'didi' : 'apple-walk') + '">' + (T.mode === 'taxi' ? '디디' : '애플 지도') + '</button>' +
-      '</div>' +
-      '<div class="rt-fields" id="rtFields">' + fieldsHTML() + '</div>' +
-      '<div class="warn" id="warn" hidden></div>' +
-      '<div class="mapwrap"><div id="nvmap" class="nvmap"></div><canvas id="cv" hidden></canvas>' +
-      '<div class="mapbadge"><span id="mapnote">' + mapNote() + '</span></div>' +
-      '<button class="map-me" data-act="map-me" aria-label="내 위치로">◎</button></div>' +
-      '<div class="panel" id="panel">' + panelHTML() + '</div>';
+      '<div class="rt-map"><div id="nvmap" class="nvmap"></div><canvas id="cv" hidden></canvas></div>' +
+      '<div class="rt-head" id="rtHead">' + headHTML() + '</div>' +
+      '<div class="rt-pill" id="mapnote" hidden></div>' +
+      '<div class="warn rt-warn" id="warn" hidden></div>' +
+      '<button class="map-me" data-act="map-me" aria-label="내 위치로">◎</button>' +
+      '<section class="sheet" id="sheet"><div class="grab" id="grab"><i></i></div>' +
+      '<div class="sheet-body" id="panel">' + panelHTML() + '</div></section>';
+    T.snap = T.snap || 'mid';
+    sheetSetup();
     initMap();
     if (T.state === 'routing') startSlowTimer();
+  }
+
+  function headHTML() {
+    var taxi = T.mode === 'taxi';
+    return '<div class="rt-bar">' +
+      '<button class="back" data-act="close-screen" aria-label="뒤로">‹</button>' +
+      '<div class="rt-modes">' +
+      '<button class="rt-mode' + (!taxi ? ' on' : '') + '" data-act="rt-mode" data-mode="walk">🚶 도보</button>' +
+      '<button class="rt-mode' + (taxi ? ' on' : '') + '" data-act="rt-mode" data-mode="taxi">🚕 택시</button>' +
+      '</div></div>' +
+      '<div class="rt-fields" id="rtFields">' + fieldsHTML() + '</div>';
+  }
+  function refreshHead() { var h = $('#rtHead'); if (h) h.innerHTML = headHTML(); }
+
+  /* ── 아래 시트: 위아래로 밀어서 크기 조절 (카카오맵·네이버지도처럼) ──
+   * peek(지도만 크게, 요약 한 줄) · mid(요약 카드) · full(전부) */
+  function sheetHeights() {
+    var vh = window.innerHeight || 700;
+    var head = $('#rtHead'), body = $('#panel');
+    var headB = head ? head.getBoundingClientRect().bottom : 150;
+    var safeB = safeBottom();
+    var full = Math.max(260, vh - headB - 10);
+    var peek = 92 + safeB;
+    var content = body ? body.scrollHeight + 26 : 300;
+    var mid = Math.min(full, Math.max(peek + 90, Math.min(content, vh * 0.5)));
+    full = Math.max(mid, Math.min(full, content));   // 내용보다 크게 올리지 않아요
+    return { peek: peek, mid: mid, full: full };
+  }
+  var _safeB = null;
+  function safeBottom() {
+    if (_safeB !== null) return _safeB;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden';
+    document.body.appendChild(d); _safeB = d.getBoundingClientRect().height || 0; d.remove();
+    return _safeB;
+  }
+  function sheetApply(animate) {
+    var sh = $('#sheet'); if (!sh) return;
+    var hs = sheetHeights(), h = hs[T.snap] || hs.mid;
+    sh.style.transition = animate === false ? 'none' : '';
+    sh.style.height = h + 'px';
+    sh.classList.toggle('is-peek', T.snap === 'peek');
+    sh.classList.toggle('is-full', T.snap === 'full');
+    $('#screen').style.setProperty('--sheet-h', h + 'px');
+    var changed = Math.abs((T.sheetH || 0) - h) > 30;
+    T.sheetH = h;
+    return changed;
+  }
+  function setSnap(name, refit) {
+    if (T.snap === name && !refit) { sheetApply(); return; }
+    T.snap = name; sheetApply();
+    if (refit !== false) setTimeout(function () { if (T.map) T.map.invalidate(); fitView(); }, 300);
+  }
+  function sheetSetup() {
+    var sh = $('#sheet'), body = $('#panel'), grab = $('#grab');
+    if (!sh) return;
+    sheetApply(false);
+    var y0 = null, h0 = 0, drag = false, decided = false, wasDrag = false, lastY = 0, lastT = 0, vel = 0, fromBody = false;
+    function start(e) {
+      var t = e.touches ? e.touches[0] : e;
+      y0 = lastY = t.clientY; lastT = Date.now(); vel = 0;
+      h0 = sh.getBoundingClientRect().height; drag = false; decided = false; wasDrag = false;
+      fromBody = !grab.contains(e.target);
+    }
+    function move(e) {
+      if (y0 === null) return;
+      var t = e.touches ? e.touches[0] : e;
+      var dy = t.clientY - y0;
+      if (!decided) {
+        if (Math.abs(dy) < 6) return;
+        decided = true;
+        // 안쪽 내용이 스크롤 중이면 시트는 그대로 둬요
+        if (fromBody && T.snap === 'full' && (body.scrollTop > 0 || dy < 0)) { drag = false; return; }
+        if (fromBody && body.scrollTop > 0) { drag = false; return; }
+        drag = true; wasDrag = true; sh.style.transition = 'none';
+      }
+      if (!drag) return;
+      if (e.cancelable) e.preventDefault();
+      var now = Date.now();
+      vel = (t.clientY - lastY) / Math.max(1, now - lastT); lastY = t.clientY; lastT = now;
+      var hs = sheetHeights();
+      var h = Math.max(hs.peek - 30, Math.min(hs.full + 20, h0 - dy));
+      sh.style.height = h + 'px';
+      $('#screen').style.setProperty('--sheet-h', h + 'px');
+    }
+    function end() {
+      if (y0 === null) return;
+      y0 = null;
+      if (!drag) return;
+      drag = false;
+      var hs = sheetHeights(), h = sh.getBoundingClientRect().height, pick;
+      if (vel > 0.45) pick = h > hs.mid + 10 ? 'mid' : 'peek';           // 아래로 휙
+      else if (vel < -0.45) pick = h < hs.mid - 10 ? 'mid' : 'full';     // 위로 휙
+      else {
+        pick = 'peek'; var best = 1e9;
+        ['peek', 'mid', 'full'].forEach(function (k) { var d = Math.abs(hs[k] - h); if (d < best) { best = d; pick = k; } });
+      }
+      setSnap(pick, true);
+    }
+    sh.addEventListener('touchstart', start, { passive: true });
+    sh.addEventListener('touchmove', move, { passive: false });
+    sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+    // 마우스(컴퓨터)로도
+    grab.addEventListener('mousedown', function (e) {
+      start(e); fromBody = false;
+      function mm(ev) { move(ev); } function mu() { end(); document.removeEventListener('mousemove', mm); document.removeEventListener('mouseup', mu); }
+      document.addEventListener('mousemove', mm); document.addEventListener('mouseup', mu);
+    });
+    grab.addEventListener('click', function () {
+      if (wasDrag) { wasDrag = false; return; }
+      setSnap(T.snap === 'peek' ? 'mid' : 'peek', true);
+    });
   }
 
   function fieldsHTML() {
@@ -761,6 +871,10 @@
   }
   function refreshFields() { var f = $('#rtFields'); if (f) f.innerHTML = fieldsHTML(); }
 
+  function showPill(text) {
+    var n = $('#mapnote'); if (!n) return;
+    n.textContent = text || ''; n.hidden = !text;
+  }
   function mapNote() {
     if (T.picking) return '지도를 눌러 ' + (T.picking === 'from' ? '출발지' : '도착지') + '를 고르세요';
     if (T.route) return routeLabel();
@@ -828,11 +942,9 @@
       walkFar + ferry +
       '<button class="btn primary wide" style="margin-top:12px" data-act="rt-start">' +
       (taxi ? '택시 탑승 · 실시간 경로 확인 시작' : (fromMe ? '도보 안내 시작' : '내 위치에서 도보 안내 시작')) + '</button>' +
-      '<div class="grid3" style="margin-top:8px">' +
-      '<button class="btn tiny" data-act="rt-steps">' + (T.steps ? '상세 경로 접기' : '상세 경로') + '</button>' +
+      '<div class="grid2" style="margin-top:8px">' +
       '<button class="btn tiny" data-act="' + (taxi ? 'apple-drive' : 'apple-walk') + '">애플 지도 앱</button>' +
       '<button class="btn tiny" data-act="' + (taxi ? 'didi' : 'amap-walk') + '">' + (taxi ? '디디 호출' : '고덕지도') + '</button></div>' +
-      (T.steps ? stepsHTML() : '') +
       '</article>' +
       '<div class="tiny" style="margin-top:10px">' + (taxi
         ? '요금은 상하이 택시 요금표로 계산한 예상값이에요. 실제 요금은 길·신호에 따라 달라요.'
@@ -879,12 +991,10 @@
       '</div>' +
       '<div class="bar"><i id="barFill"></i></div>' +
       '<div class="row spread"><span class="small" id="mProg">진행 0%</span><span class="small" id="mDev">경로에서 -</span></div>' +
-      '<div class="grid3" style="margin-top:12px">' +
-      '<button class="btn tiny" data-act="rt-steps">' + (T.steps ? '상세 접기' : '상세 경로') + '</button>' +
+      '<div class="grid2" style="margin-top:12px">' +
       '<button class="btn tiny" data-act="copy-dest">주소 복사</button>' +
       (taxi ? '<button class="btn tiny" data-act="didi">디디</button>' : '<button class="btn tiny" data-act="apple-walk">애플 지도</button>') +
       '</div>' +
-      (T.steps ? stepsHTML() : '') +
       '<button class="btn wide sm" style="margin-top:10px" data-act="rt-stop">안내 끝내기</button>' +
       '<div class="tiny" style="margin-top:10px">' +
       (taxi
@@ -896,8 +1006,10 @@
   function refreshPanel() {
     var p = $('#panel'); if (!p) return;
     p.innerHTML = panelHTML();
-    var n = $('#mapnote'); if (n) n.textContent = mapNote();
+    showPill(T.picking ? mapNote() : '');
     if (T.state === 'tracking') updateMetrics();
+    // 내용에 맞게 시트 높이 다시 맞추기 (경로가 막 나오면 요약 카드 높이로)
+    if (T.snap !== 'peek' && sheetApply() && T.route) setTimeout(fitView, 320);
     draw();
   }
 
@@ -906,8 +1018,10 @@
     var el = $('#nvmap');
     if (!el) return;
     if (!NAV) { useCanvas(); return; }
+    var gen = T.mapGen;
     NAV.create(el, { onTap: onMapTap }).then(function (m) {
-      if (!m || !$('#nvmap')) { useCanvas(); return; }
+      if (gen !== T.mapGen || !el.isConnected) { if (m) try { m.destroy(); } catch (e) { } return; }
+      if (!m) { useCanvas(); return; }
       T.map = m; T.mapKind = m.kind; T.drawnRouteAt = 0;
       setTimeout(function () { if (T.map) T.map.invalidate(); draw(true); }, 60);
     });
@@ -1054,6 +1168,7 @@
   }
 
   function startGuide() {
+    T.snap = 'mid';
     if (!T.place) { openField('to'); return; }
     unlockAudio(); requestLock();
     if (T.mode === 'walk' && T.from) {
@@ -1279,8 +1394,7 @@
     T.rerouting = true;
     T.lastReroute = now;
     T.lastReroutePos = { lat: T.pos.lat, lng: T.pos.lng };
-    var note = $('#mapnote');
-    if (note) note.textContent = '경로를 다시 잡는 중…';
+    showPill('경로를 다시 잡는 중…');
     fetchRoute(T.pos, trackPoint(T.place), { silent: true });
   }
 
@@ -1411,10 +1525,20 @@
       else if (fit) {
         var pts = [from, to];
         if (T.route) { var c = T.route.coords, step = Math.max(1, Math.floor(c.length / 40)); for (var k = 0; k < c.length; k += step) pts.push({ lat: c[k][0], lng: c[k][1] }); }
-        var panel = $('#panel');
-        m.fit(pts.filter(Boolean), 24);
+        m.fit(pts.filter(Boolean), fitPad());
       }
     } catch (e) { }
+  }
+
+  window.addEventListener('resize', function () { if ($('#sheet')) { sheetApply(false); if (T.map) T.map.invalidate(); else drawCanvas(); } });
+  function fitPad() {
+    var head = $('#rtHead');
+    return { top: (head ? head.getBoundingClientRect().bottom : 150) + 16, bottom: (T.sheetH || 260) + 24 };
+  }
+  function fitView() {
+    if (T.state === 'tracking' && T.view === 'me') { if (T.map && T.pos) T.map.center(T.pos); return; }
+    if (!T.map) { drawCanvas(); return; }
+    draw(true);
   }
 
   function drawCanvas() {
@@ -1625,7 +1749,7 @@
         var md = el.getAttribute('data-mode');
         if (md && md !== T.mode) {
           stopWatch(); T.mode = md; T.route = null; T.started = false; T.state = 'ready'; T.tooFar = false; T.err = '';
-          renderScreen();
+          T.snap = 'mid'; refreshHead(); refreshPanel(); draw();
           if (T.place) preview();
         }
         break;
@@ -1669,7 +1793,7 @@
       }
       case 'rt-pick-map':
         T.picking = T.field || 'to'; closeField();
-        var mn = $('#mapnote'); if (mn) mn.textContent = mapNote();
+        showPill(mapNote()); setSnap('peek', false);
         toast('지도를 눌러 ' + (T.picking === 'from' ? '출발지' : '도착지') + '를 고르세요.');
         break;
       case 'rt-quick': { var qp = byId(id); if (qp) { T.place = qp; refreshFields(); preview(); } break; }

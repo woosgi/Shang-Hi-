@@ -122,11 +122,12 @@
     });
   }
   function loadLeaflet() {
-    var cdns = ['https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/', 'https://unpkg.com/leaflet@1.9.4/dist/'];
+    // 앱 안에 같이 넣어 둔 지도 프로그램을 먼저 써요 (외부 서버가 막혀도 지도가 떠요)
+    var cdns = ['./vendor/leaflet/', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/', 'https://unpkg.com/leaflet@1.9.4/dist/'];
     function attempt(i) {
       if (i >= cdns.length) return Promise.reject(new Error('leaflet'));
       loadCss(cdns[i] + 'leaflet.css');
-      return timeout(loadScript(cdns[i] + 'leaflet.js'), 9000).then(function () {
+      return timeout(loadScript(cdns[i] + 'leaflet.js'), i === 0 ? 6000 : 8000).then(function () {
         if (!window.L) throw new Error('no L');
       }).catch(function () { return attempt(i + 1); });
     }
@@ -147,8 +148,7 @@
 
   function osmMap(el, opts) {
     var L = window.L;
-    var map = L.map(el, { zoomControl: false, attributionControl: true, tap: true }).setView([CENTER.lat, CENTER.lng], 14);
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    var map = L.map(el, { zoomControl: false, attributionControl: true }).setView([CENTER.lat, CENTER.lng], 14);
     // 밝고 깔끔한 바탕(Carto Voyager) — 안 열리면 오픈스트리트맵 기본 지도로 바꿔요.
     var errors = 0, fallen = false;
     var carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
@@ -192,10 +192,17 @@
         layers.me = L.marker([pos.lat, pos.lng], { icon: L.divIcon({ className: 'nv-icon', html: meHTML(heading), iconSize: [60, 60], iconAnchor: [30, 30] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
       },
       fit: function (points, pad) {
+        pad = pad || {};
         var pts = (points || []).filter(Boolean).map(function (p) { return [p.lat, p.lng]; });
         if (!pts.length) return;
-        if (pts.length === 1) { map.setView(pts[0], 16); return; }
-        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [34, 70], paddingBottomRight: [34, pad || 40], maxZoom: 17 });
+        var tl = [30, pad.top || 70], br = [30, pad.bottom || 40];
+        if (pts.length === 1) {
+          // 가리지 않는 가운데에 오도록
+          map.setView(pts[0], 16, { animate: false });
+          map.panBy([0, (br[1] - tl[1]) / 2], { animate: false });
+          return;
+        }
+        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: tl, paddingBottomRight: br, maxZoom: 17 });
       },
       center: function (p, zoom) { if (p) map.setView([p.lat, p.lng], zoom || Math.max(map.getZoom(), 17), { animate: true }); },
       invalidate: function () { map.invalidateSize(); },
@@ -253,7 +260,8 @@
       },
       fit: function (points, pad) {
         var items = [L.line, L.from, L.to].filter(Boolean);
-        if (items.length) map.showItems(items, { animate: true, padding: new mk.Padding(70, 34, pad || 40, 34) });
+        pad = pad || {};
+        if (items.length) map.showItems(items, { animate: true, padding: new mk.Padding(pad.top || 70, 34, pad.bottom || 40, 34) });
         else if (points && points[0]) map.setCenterAnimated(toMap(points[0]));
       },
       center: function (p) {
