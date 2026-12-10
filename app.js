@@ -891,11 +891,19 @@
     // 사이트에 넣어 둔 공용 키가 있으면 키 입력 없이 바로 써요 (config.js)
     return k || String((window.SH_CONFIG && window.SH_CONFIG.aiKey) || '').trim();
   }
+  (function setupFromLink() {
+    var m = /[#&]ai=([^&]+)/.exec(location.hash || '');
+    if (!m) return;
+    var k = decodeURIComponent(m[1]).trim();
+    try { if (aiProvider(k)) localStorage.setItem(AI_KEY, k); } catch (e) { }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    setTimeout(function () { toast('메뉴판 AI가 연결됐어요. 이제 사진만 찍으면 돼요.', 3500); state.tab = 'menu'; render(); }, 300);
+  })();
   function aiBuiltIn() { var k = ''; try { k = localStorage.getItem(AI_KEY) || ''; } catch (e) { } return !k && !!(window.SH_CONFIG && window.SH_CONFIG.aiKey); }
   function aiProvider(k) {
     k = k || aiKey();
     if (/^sk-ant-/.test(k)) return 'claude';
-    if (/^AIza/.test(k)) return 'gemini';
+    if (/^AIza/.test(k) || /^AQ\./.test(k)) return 'gemini';
     if (/^sk-/.test(k)) return 'openai';
     return '';
   }
@@ -948,10 +956,14 @@
       return tryModels(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'], function (model) {
         var parts = [{ text: AI_PROMPT + '\n\n' + userText }];
         if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
-        return aiFetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } })
-        }).then(function (j) {
+        var base = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
+        var body = JSON.stringify({ contents: [{ parts: parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } });
+        // 키는 머리글로 보내고, 그게 막히면 주소에 붙여서 다시 보내요
+        return aiFetch(base, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: body })
+          .catch(function (e) {
+            if (e && e.status) throw e;
+            return aiFetch(base + '?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json' }, body: body });
+          }).then(function (j) {
           var c = j.candidates && j.candidates[0], p = c && c.content && c.content.parts;
           return aiJSON(p ? p.map(function (x) { return x.text || ''; }).join('') : '');
         });
