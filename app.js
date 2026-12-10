@@ -666,8 +666,114 @@
     return { ko: name, cat: cat || '메뉴', spice: sp, taste: taste,
       ing: ings.length ? ings.join(', ') + ' (이름에서 읽은 재료)' : '이름에 재료가 안 적혀 있어요. 점원에게 확인하세요' };
   }
-  function menuRead(lines) {
-    var dishes = [], unknown = [], seen = {};
+  /* 글자 풀이 사전: 사전에 없는 메뉴도 글자를 하나하나 풀어서 무슨 음식인지 알려 줘요 */
+  var GLOSS_EXTRA = [
+    // 조리법
+    ['红烧', '간장 조림'], ['清蒸', '찜'], ['清炒', '담백하게 볶음'], ['爆炒', '센불 볶음'], ['小炒', '볶음'], ['干煸', '바싹 볶음'],
+    ['干锅', '마른 냄비볶음'], ['水煮', '매운 기름 국물에 익힘'], ['油焖', '기름 조림'], ['黄焖', '간장 조림'], ['酱爆', '된장 볶음'],
+    ['糖醋', '탕수(새콤달콤)'], ['鱼香', '새콤달콤 매콤 양념'], ['宫保', '땅콩·고추 볶음'], ['椒盐', '소금·후추 양념'], ['蒜蓉', '다진 마늘'],
+    ['麻辣', '마라(얼얼하게 매운)'], ['香辣', '매콤한'], ['酸辣', '새콤매콤'], ['酸菜', '절인 배추'], ['泡椒', '절인 고추'], ['剁椒', '다진 절인 고추'],
+    ['孜然', '쿠민 향신료'], ['铁板', '철판'], ['砂锅', '뚝배기'], ['石锅', '돌솥'], ['卤味', '간장 조림 반찬'], ['凉拌', '차가운 무침'],
+    ['葱爆', '파 볶음'], ['葱油', '파기름'], ['白灼', '데침'], ['烧烤', '바비큐'], ['腊味', '중국식 훈제·소시지'], ['腊肠', '중국식 소시지'],
+    ['醉', '술에 절인'], ['卤', '간장 조림'], ['炖', '푹 고음'], ['焖', '뚜껑 덮어 조림'], ['炒', '볶음'], ['炸', '튀김'], ['煎', '부침'],
+    ['烤', '구이'], ['蒸', '찜'], ['煮', '삶음'], ['拌', '무침'], ['烩', '걸쭉하게 끓임'], ['熏', '훈제'], ['酱', '양념장'], ['焗', '오븐 구이'],
+    ['烧', '조림·구이'], ['汆', '데침'], ['涮', '샤브샤브'], ['焖', '조림'], ['酥', '바삭한'], ['脆', '바삭한'], ['嫩', '부드러운'], ['香', '향긋한'],
+    ['辣', '매운'], ['麻', '얼얼한'], ['酸', '새콤한'], ['甜', '달콤한'], ['咸', '짭짤한'], ['鲜', '신선한'], ['招牌', '대표 메뉴'], ['特色', '특선'],
+    ['秘制', '비법 양념'], ['家常', '가정식'], ['农家', '시골식'], ['老', '전통식'], ['手工', '수제'], ['现', '즉석'],
+    // 재료
+    ['五花肉', '삼겹살'], ['排骨', '갈비'], ['里脊', '안심'], ['猪蹄', '족발'], ['猪肝', '돼지 간'], ['肥肠', '돼지 곱창'], ['腰花', '돼지 콩팥'],
+    ['牛腩', '소 양지'], ['牛筋', '소 힘줄'], ['牛蛙', '식용 개구리'], ['羊排', '양갈비'], ['鸡翅', '닭날개'], ['鸡腿', '닭다리'], ['鸡爪', '닭발'],
+    ['凤爪', '닭발'], ['鸭舌', '오리 혀'], ['鸭肠', '오리 창자'], ['鸭头', '오리 머리'], ['鹅', '거위'], ['鸽', '비둘기'], ['兔', '토끼'],
+    ['田鸡', '식용 개구리'], ['鱿鱼', '오징어'], ['墨鱼', '갑오징어'], ['章鱼', '문어'], ['带鱼', '갈치'], ['黄鱼', '조기'], ['鲈鱼', '농어'],
+    ['鳜鱼', '쏘가리'], ['草鱼', '초어(민물고기)'], ['鲫鱼', '붕어'], ['鳗', '장어'], ['鳝', '드렁허리(장어 비슷한 민물고기)'], ['蛤蜊', '바지락'],
+    ['花甲', '바지락'], ['扇贝', '가리비'], ['鲍鱼', '전복'], ['海参', '해삼'], ['螺', '소라·고둥'], ['蚌', '조개'], ['贝', '조개'],
+    ['土豆', '감자'], ['茄子', '가지'], ['豆角', '깍지콩'], ['四季豆', '깍지콩'], ['豆芽', '콩나물'], ['木耳', '목이버섯'], ['金针菇', '팽이버섯'],
+    ['杏鲍菇', '새송이버섯'], ['西兰花', '브로콜리'], ['花菜', '콜리플라워'], ['包菜', '양배추'], ['白菜', '배추'], ['菠菜', '시금치'],
+    ['空心菜', '공심채'], ['生菜', '양상추'], ['黄瓜', '오이'], ['冬瓜', '동아(박)'], ['苦瓜', '여주'], ['丝瓜', '수세미 오이'], ['莲藕', '연근'],
+    ['藕', '연근'], ['山药', '마'], ['萝卜', '무'], ['胡萝卜', '당근'], ['韭菜', '부추'], ['芹菜', '셀러리'], ['香菜', '고수'], ['竹笋', '죽순'],
+    ['笋', '죽순'], ['青椒', '피망'], ['尖椒', '풋고추'], ['西红柿', '토마토'], ['番茄', '토마토'], ['腐竹', '건두부 막대'], ['千张', '얇은 두부피'],
+    ['豆干', '말린 두부'], ['臭豆腐', '취두부(발효 두부)'], ['皮蛋', '삭힌 오리알'], ['咸蛋', '소금 절인 알'], ['粉丝', '당면'], ['年糕', '떡'],
+    ['猪', '돼지고기'], ['牛', '소고기'], ['羊', '양고기'], ['鸡', '닭고기'], ['鸭', '오리'], ['鱼', '생선'], ['虾', '새우'], ['蟹', '게'],
+    ['肉', '고기'], ['排', '갈비·커틀릿'], ['骨', '뼈'], ['翅', '날개'], ['腿', '다리'], ['肚', '위(내장)'], ['肠', '창자'], ['肝', '간'],
+    ['蛋', '달걀'], ['豆', '콩'], ['菇', '버섯'], ['菌', '버섯'], ['瓜', '박·오이류'], ['菜', '채소'], ['葱', '파'], ['蒜', '마늘'], ['姜', '생강'],
+    ['椒', '고추·후추'], ['米', '쌀'], ['面', '국수'], ['粉', '쌀국수·당면'], ['饭', '밥'], ['粥', '죽'], ['汤', '국·탕'], ['羹', '걸쭉한 수프'],
+    ['饼', '전병'], ['包', '찐빵'], ['饺', '만두'], ['卷', '말이'], ['丸', '완자'], ['片', '얇게 썬'], ['丝', '채 썬'], ['丁', '깍둑썰기'],
+    ['块', '덩어리'], ['串', '꼬치'], ['锅', '냄비 요리'], ['煲', '뚝배기 요리'], ['盅', '작은 그릇 찜'], ['拼', '모둠'], ['套餐', '세트'],
+    ['茶', '차'], ['奶', '우유'], ['酒', '술'], ['果', '과일'], ['汁', '주스'], ['冰', '차가운'], ['热', '뜨거운'], ['糕', '떡·케이크'],
+    ['大份', '큰 사이즈'], ['小份', '작은 사이즈'], ['中份', '중간 사이즈'], ['例', '접시(1인분)'], ['半只', '반 마리'], ['整只', '한 마리'], ['只', '마리']
+  ];
+  // 자주 보는 요리 이름 (통째로 맞으면 이걸로 설명해요)
+  var GLOSS_DISH = [
+    ['腌笃鲜', '옌두셴 (죽순·생고기·절인 고기 탕, 상하이 봄 요리)'], ['熏鱼', '상하이식 훈어 (달콤한 간장 생선 튀김)'], ['八宝辣酱', '팔보 라장 (여러 재료 매콤 된장 볶음)'],
+    ['油爆虾', '유바오샤 (달콤 간장 새우 튀김볶음)'], ['响油鳝丝', '드렁허리 채 볶음 (뜨거운 기름 끼얹음)'], ['草头圈子', '돼지 곱창 개자리풀 볶음'],
+    ['糟卤', '술지게미 양념 냉채'], ['酒酿圆子', '단술 찹쌀 경단'], ['白斩鸡', '삶은 닭 (생강 소스)'], ['葱油鸡', '파기름 닭'], ['狮子头', '큰 고기완자'],
+    ['糖醋里脊', '탕수육 (돼지 안심)'], ['锅包肉', '꿔바로우 (찹쌀 탕수육)'], ['夫妻肺片', '소고기·내장 매운 냉채'], ['毛血旺', '선지·내장 매운 탕'],
+    ['辣子鸡', '매운 고추 닭튀김 볶음'], ['水煮牛肉', '매운 기름 국물 소고기'], ['剁椒鱼头', '다진 고추 생선 머리찜'], ['京酱肉丝', '첨면장 돼지고기 채 볶음'],
+    ['木须肉', '돼지고기 달걀 목이버섯 볶음'], ['番茄炒蛋', '토마토 달걀 볶음'], ['西红柿炒鸡蛋', '토마토 달걀 볶음'], ['青椒肉丝', '피망 돼지고기 채 볶음'],
+    ['土豆丝', '감자 채 볶음'], ['酸辣土豆丝', '새콤매콤 감자 채 볶음'], ['蚝油生菜', '굴소스 양상추'], ['干炒牛河', '소고기 넓은 쌀국수 볶음'],
+    ['叉烧', '차슈 (달콤한 돼지고기 구이)'], ['烧鹅', '거위 구이'], ['肠粉', '창펀 (쌀피 말이)'], ['虾饺', '하가우 (새우 만두)'], ['叉烧包', '차슈 바오'],
+    ['萝卜糕', '무떡'], ['担担面', '탄탄면'], ['炸酱面', '짜장면 (중국식)'], ['刀削面', '도삭면'], ['重庆小面', '충칭식 매운 국수'], ['螺蛳粉', '우렁 쌀국수 (냄새 강함)'],
+    ['黄焖鸡', '닭고기 간장 조림'], ['卤肉饭', '루러우판 (간장 돼지고기 덮밥)'], ['口水鸡', '매운 닭냉채'], ['辣子鸡丁', '매운 고추 닭 볶음'], ['可乐鸡翅', '콜라 닭날개 조림'],
+    ['拍黄瓜', '오이 무침'], ['凉拌木耳', '목이버섯 무침'], ['皮蛋豆腐', '삭힌 오리알 두부'], ['醋溜白菜', '식초 배추 볶음'], ['手抓饭', '양고기 볶음밥'],
+    ['大盘鸡', '큰 접시 닭 감자 조림 (매콤)'], ['烤鱼', '생선 통구이 (양념 국물)'], ['酸汤肥牛', '새콤 국물 차돌박이'], ['金汤肥牛', '노란 호박 국물 차돌박이'],
+    ['老鸭汤', '오리 탕'], ['时蔬', '제철 채소'], ['上汤', '진한 육수에 끓임'], ['娃娃菜', '미니 배추'], ['小排', '돼지 갈비'], ['排条', '돼지고기 튀김 조각'],
+    ['本帮', '상하이 전통식'], ['酱鸭', '간장 양념 오리'], ['龙井', '룽징 녹차와 볶음'], ['虾仁', '새우살'], ['香煎', '노릇하게 부침'], ['荠菜', '냉이'], ['大馄饨', '큰 완탕'],
+    ['牛蛙', '식용 개구리'], ['鸡蛋', '달걀'], ['鸭蛋', '오리알'], ['米饭', '공기밥'], ['面条', '국수'], ['锅巴', '누룽지'], ['肉丝', '돼지고기 채'], ['肉片', '돼지고기 편']
+  ];
+  var KIND_CH = ['面', '粉', '饭', '粥', '汤', '羹', '饼', '包', '饺', '卷', '丸', '串', '锅', '煲', '盅', '拼', '套餐', '茶', '酒', '汁', '糕'];
+  var SKIP_CH = ['片', '丝', '丁', '块', '大份', '小份', '中份', '例', '半只', '整只', '只', '招牌', '特色', '秘制', '家常', '农家', '老', '手工', '现', '香', '鲜', '嫩'];
+  var GLOSS = (function () {
+    var map = {}, type = {}, maxLen = 1;
+    function add(zh, ko, t) { if (map[zh]) return; map[zh] = ko; type[zh] = t; if (zh.length > maxLen) maxLen = zh.length; }
+    MB.dishes.forEach(function (d) { add(d.zh, d.ko, 'D'); });
+    var DT = {"时蔬": "I", "上汤": "M", "娃娃菜": "I", "小排": "I", "排条": "I", "本帮": "M", "酱鸭": "I", "龙井": "M", "虾仁": "I", "香煎": "M", "荠菜": "I", "大馄饨": "K", "牛蛙": "I", "鸡蛋": "I", "鸭蛋": "I", "米饭": "K", "面条": "K", "锅巴": "K", "肉丝": "I", "肉片": "I"};
+    GLOSS_DISH.forEach(function (w) { add(w[0], w[1], DT[w[0]] || 'D'); });
+    MB.kindWords.forEach(function (w) { add(w[0], w[1], 'K'); });
+    var mi = GLOSS_EXTRA.findIndex(function (w) { return w[0] === '五花肉'; });
+    GLOSS_EXTRA.forEach(function (w, i) {
+      var t = KIND_CH.indexOf(w[0]) >= 0 ? 'K' : SKIP_CH.indexOf(w[0]) >= 0 ? 'S' : i < mi ? 'M' : 'I';
+      add(w[0], w[1], t);
+    });
+    MB.modWords.forEach(function (w) { add(w[0], w[1], 'M'); });
+    MB.ingWords.forEach(function (w) { add(w[0], w[1], 'I'); });
+    return { map: map, type: type, maxLen: maxLen };
+  })();
+  // 왼쪽부터 가장 긴 단어로 끊어서 풀어요
+  function menuGloss(zh) {
+    var out = [], i = 0, hz = 0, known = 0;
+    while (i < zh.length) {
+      var ch = zh[i];
+      if (!HANZI.test(ch)) { i++; continue; }
+      var hit = null;
+      for (var L = Math.min(GLOSS.maxLen, zh.length - i); L >= 1; L--) {
+        var w = zh.substr(i, L);
+        if (GLOSS.map[w]) { hit = w; break; }
+      }
+      if (hit) { out.push([hit, GLOSS.map[hit], GLOSS.type[hit]]); known += hit.length; hz += hit.length; i += hit.length; }
+      else { out.push([ch, '', '']); hz++; i++; }
+    }
+    return { tokens: out, ratio: hz ? known / hz : 0 };
+  }
+  // 재료 → 조리법 → 음식 종류 순서로 자연스러운 한국어 이름을 만들어요 (예: 干锅牛蛙 → 식용 개구리 마른 냄비볶음)
+  function glossName(g) {
+    function clean(k) { return k.replace(/\s*\(.*?\)/g, '').trim(); }
+    var D = [], I = [], M2 = [], K = [];
+    g.tokens.forEach(function (t) {
+      if (!t[1]) return;
+      var k = clean(t[1]);
+      var bucket = t[2] === 'D' ? D : t[2] === 'I' ? I : t[2] === 'M' ? M2 : t[2] === 'K' ? K : null;
+      if (bucket && bucket.indexOf(k) < 0) bucket.push(k);
+    });
+    if (D.length === 1 && !I.length && !M2.length && !K.length) return g.tokens.filter(function (t) { return t[2] === 'D'; })[0][1];
+    var adj = M2.filter(function (m) { return /[한운]$/.test(m); }), how = M2.filter(function (m) { return !/[한운]$/.test(m); });
+    var parts = D.concat(adj.slice(0, 1), I.slice(0, 2), how.slice(0, 2), K.slice(-1));
+    return parts.join(' ');
+  }
+  window.__menuRead = function (l, p) { return menuRead(l, p); };
+  function papagoUrl(text) { return 'https://papago.naver.com/?sk=zh-CN&tk=ko&st=' + encodeURIComponent(text); }
+
+  function menuRead(lines, fromPhoto) {
+    var dishes = [], unknown = [], seen = {}, hidden = 0;
     var skip = /菜单|本店|欢迎|电话|地址|营业|微信|扫码|谢谢|免费|价格|单位|招聘|请/;
     lines.forEach(function (raw) {
       var line = String(raw || '').replace(/\s+/g, ' ').trim();
@@ -687,21 +793,41 @@
         dishes.push({ zh: hit.zh, ko: hit.ko, spice: hit.spice, ing: hit.ing, taste: hit.taste, tip: hit.tip, cat: hit.cat, price: price, known: true });
         return;
       }
-      if (clean.length > 14 || seen[clean]) return; seen[clean] = 1;
-      var d = menuDescribe(clean);
-      if (d) dishes.push({ zh: clean, ko: d.ko, spice: d.spice, ing: d.ing, taste: d.taste, cat: d.cat, price: price, known: false,
-        tip: '점원에게 이 화면을 보여 주며 “这个(저거)” 하면 돼요. 고수·땅콩이 싫으면 아래 문장을 보여 주세요.' });
-      else unknown.push({ zh: clean, price: price });
+      if (clean.length > 16 || seen[clean]) return; seen[clean] = 1;
+      var g = menuGloss(clean), d = menuDescribe(clean);
+      var hz = g.tokens.length;
+      // 사진에서 읽은 줄 중 뜻이 거의 안 풀리는 건 글자를 잘못 읽은 것 → 숨겨요
+      if (g.ratio < (fromPhoto ? 0.6 : 0.34)) {
+        if (fromPhoto) { hidden++; return; }
+        unknown.push({ zh: clean, price: price }); return;
+      }
+      var gname = glossName(g);
+      var sp = d ? d.spice : menuSpice(clean);
+      dishes.push({
+        zh: clean, ko: gname || (d ? d.ko : '메뉴'), spice: sp, cat: d ? d.cat : '메뉴', price: price, known: false,
+        gloss: g.tokens,
+        ing: (function () {
+          var ii = [];
+          g.tokens.forEach(function (t) { if ((t[2] === 'I' || t[2] === 'D') && t[1]) { var k = t[1].replace(/\s*\(.*?\)/g, ''); if (ii.indexOf(k) < 0) ii.push(k); } });
+          return ii.length ? ii.join(', ') + ' (이름에서 읽은 재료)' : '이름에 재료가 안 적혀 있어요. 점원에게 확인하세요';
+        })(),
+        taste: d ? d.taste : (sp >= 2 ? '이름에 매운 표시가 있어요' : '이름에 매운 표시는 없어요'),
+        tip: '점원에게 이 화면을 보여 주며 “这个(저거)” 하면 돼요. 고수·땅콩이 싫으면 아래 문장을 보여 주세요.'
+      });
     });
+    M.hidden = hidden;
     return { dishes: dishes, unknown: unknown };
   }
   function menuSplit(text) {
     return String(text || '').replace(/(元|块|[¥￥]\s*\d+(?:\.\d+)?)\s+/g, '$1\n').split(/[\n\r]+/);
   }
-  function menuApply(lines) {
-    var r = menuRead(lines);
+  function menuApply(lines, fromPhoto) {
+    M.raw = lines.filter(function (l) { return HANZI.test(l || ''); }).join('\n');
+    var r = menuRead(lines, fromPhoto);
     M.dishes = r.dishes; M.unknown = r.unknown; M.busy = false; M.stage = '';
-    M.err = (!r.dishes.length && !r.unknown.length) ? '메뉴 글자를 찾지 못했어요. 메뉴판을 정면에서 밝게 다시 찍거나, 아래 ‘복사해서 붙여넣기’를 써 보세요.' : '';
+    M.err = (!r.dishes.length && !r.unknown.length) ? (fromPhoto
+      ? '사진에서 메뉴 이름을 제대로 읽지 못했어요. 위 ‘복사해서 붙여넣기’로 해 보세요. 아이폰 카메라가 훨씬 정확하게 읽어요.'
+      : '메뉴 글자를 찾지 못했어요. 중국어 메뉴 이름이 들어 있는지 확인해 주세요.') : '';
     if (state.tab === 'menu') { render(); var res = $('#menuRes'); if (res) res.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
 
@@ -732,6 +858,15 @@
         var max = 1800, sc = Math.min(1, max / Math.max(img.width, img.height));
         var c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
         var x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+        try {
+          var id = x.getImageData(0, 0, c.width, c.height), px = id.data;
+          for (var q = 0; q < px.length; q += 4) {
+            var v = 0.299 * px[q] + 0.587 * px[q + 1] + 0.114 * px[q + 2];
+            v = Math.max(0, Math.min(255, (v - 128) * 1.5 + 128));
+            px[q] = px[q + 1] = px[q + 2] = v;
+          }
+          x.putImageData(id, 0, 0);
+        } catch (e) { }
         URL.revokeObjectURL(url);
         ok(c);
       };
@@ -758,8 +893,14 @@
         }).then(function (w) { ocrWorker = w; return w; });
       }).then(function (w) { return w.recognize(canvas); });
     }).then(function (res) {
-      var text = (res && res.data && res.data.text) || '';
-      menuApply(menuSplit(text));
+      var data = (res && res.data) || {};
+      var lines;
+      if (data.lines && data.lines.length) {
+        // 자신 없이 읽은 줄(신뢰도 낮음)은 버려요
+        lines = [];
+        data.lines.forEach(function (l) { if ((l.confidence || 0) >= 55) lines = lines.concat(menuSplit(l.text)); });
+      } else lines = menuSplit(data.text || '');
+      menuApply(lines, true);
     }).catch(function (e) {
       M.busy = false;
       M.err = (e && e.message === 'offline')
@@ -773,7 +914,7 @@
   function dishRow(d, src, i) {
     return '<button class="mdish" data-act="menu-dish" data-src="' + src + '" data-i="' + i + '">' +
       '<div class="mdish-main"><b>' + esc(d.ko) + '</b><span class="mzh">' + esc(d.zh) + '</span>' +
-      '<div class="mchips">' + spiceChip(d.spice) + '<span class="mchip">' + esc(d.cat) + '</span>' +
+      '<div class="mchips">' + spiceChip(d.spice) + (/^(메뉴|요리)$/.test(d.cat) ? '' : '<span class="mchip">' + esc(d.cat) + '</span>') +
       (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + '</div></div>' +
       (d.price ? '<span class="mprice">' + esc(d.price) + '</span>' : '') + '<span class="arrow">›</span></button>';
   }
@@ -797,8 +938,8 @@
     var hasRes = M.dishes !== null;
     var html = '<section class="view-head"><h1>메뉴판 번역</h1><p>찍거나 붙여넣으면 한국어 이름·재료·맛·맵기를 알려 드려요.</p></section>' +
       '<div class="mgo">' +
-      '<button class="mgo-btn primary" data-act="menu-cam"><span class="mi">📷</span><b>메뉴판 찍기</b><small>사진으로 읽기</small></button>' +
-      '<button class="mgo-btn" data-act="menu-paste"><span class="mi">📋</span><b>복사해서 붙여넣기</b><small>더 정확 · 인터넷 없이</small></button>' +
+      '<button class="mgo-btn primary" data-act="menu-paste"><span class="mi">📋</span><b>복사해서 붙여넣기</b><small>추천 · 가장 정확</small></button>' +
+      '<button class="mgo-btn" data-act="menu-cam"><span class="mi">📷</span><b>메뉴판 찍기</b><small>앱이 직접 읽기 · 덜 정확</small></button>' +
       '</div>' +
       '<input type="file" id="menuCam" accept="image/*" capture="environment" hidden data-act="menu-file">' +
       '<input type="file" id="menuPick" accept="image/*" hidden data-act="menu-file">' +
@@ -826,12 +967,16 @@
       html += '<div id="menuRes"><div class="mres-head"><h2>메뉴 ' + M.dishes.length + '개</h2>' +
         '<button class="linkbtn" data-act="menu-clear">지우기</button></div>' +
         '<div class="small mres-sub">눌러서 재료·맛·먹는 법을 보고, 점원에게 화면을 보여 주세요.</div>' +
+        (M.hidden ? '<div class="notebox mhid">사진에서 알아볼 수 없게 읽힌 글자 ' + M.hidden + '줄은 숨겼어요. 빠진 메뉴가 있으면 ‘복사해서 붙여넣기’로 다시 해 보세요.</div>' : '') +
+        (M.raw ? '<button class="btn wide sm mpapago" data-act="menu-papago">파파고로 메뉴판 전체 번역 보기</button>' : '') +
         '<div class="mlist">' + M.dishes.map(function (d, i) { return dishRow(d, 'res', i); }).join('') + '</div>' +
-        (M.unknown.length ? '<h2 class="grouptitle">읽었지만 무슨 메뉴인지 모르는 것</h2><div class="card munk">' +
+        (M.unknown.length ? '<h2 class="grouptitle">앱 사전으로 풀지 못한 것 · 파파고 번역</h2><div class="card munk">' +
           M.unknown.map(function (u, i) {
-            return '<button class="munk-row" data-act="menu-unk" data-i="' + i + '"><span class="mzh">' + esc(u.zh) + '</span>' +
-              (u.price ? '<span class="mprice">' + esc(u.price) + '</span>' : '') + '<span class="arrow">›</span></button>';
-          }).join('') + '<div class="tiny">눌러서 점원에게 보여 주고 물어보세요.</div></div>' : '') + '</div>';
+            return '<div class="munk-row"><span class="mzh">' + esc(u.zh) + '</span>' +
+              (u.price ? '<span class="mprice">' + esc(u.price) + '</span>' : '') +
+              '<button class="mini" data-act="menu-unk-pg" data-i="' + i + '">번역</button>' +
+              '<button class="mini" data-act="menu-unk" data-i="' + i + '">보여 주기</button></div>';
+          }).join('') + '<div class="tiny">‘번역’은 파파고(인터넷 필요)로 열려요. ‘보여 주기’는 점원에게 무슨 요리인지 묻는 화면이에요.</div></div>' : '') + '</div>';
     }
     html += '<h2 class="grouptitle">식당에서 쓰는 말</h2><div class="mphr">' + MENU_PHRASES.map(function (p) {
       return '<button class="mphr-b" data-act="show-phrase" data-ko="' + esc(p[0]) + '" data-zh="' + esc(p[1]) + '" data-kr="' + esc(p[2]) + '">' +
@@ -852,14 +997,18 @@
     el.innerHTML = '<div class="mdetail-bg" data-act="menu-dish-close"></div><section class="mdetail-sheet">' +
       '<div class="grab"><i></i></div>' +
       '<div class="md-zh">' + esc(d.zh) + '</div><h2 class="md-ko">' + esc(d.ko) + '</h2>' +
-      '<div class="mchips">' + spiceChip(d.spice) + '<span class="mchip">' + esc(d.cat) + '</span>' +
+      '<div class="mchips">' + spiceChip(d.spice) + (/^(메뉴|요리)$/.test(d.cat) ? '' : '<span class="mchip">' + esc(d.cat) + '</span>') +
       (d.price ? '<span class="mchip">메뉴판 ' + esc(d.price) + '</span>' : '') + (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + '</div>' +
       '<div class="md-info">' +
       '<div><span>🥬</span><div><small>주재료</small><p>' + esc(d.ing) + '</p></div></div>' +
       '<div><span>😋</span><div><small>맛</small><p>' + esc(d.taste) + '</p></div></div>' +
       '<div><span>🍴</span><div><small>이렇게 드세요</small><p>' + esc(d.tip) + '</p></div></div>' +
       '</div>' +
-      (d.known ? '' : '<div class="tiny">사전에 없는 메뉴라 이름에 들어간 글자로 추정했어요. 실제와 다를 수 있어요.</div>') +
+      (d.gloss && d.gloss.length ? '<div class="md-gloss"><small>글자 풀이</small><div>' + d.gloss.map(function (t) {
+        return '<span class="gl' + (t[1] ? '' : ' none') + '"><b>' + esc(t[0]) + '</b><i>' + esc(t[1] || '?') + '</i></span>';
+      }).join('') + '</div></div>' : '') +
+      (d.known ? '' : '<div class="tiny">사전에 없는 메뉴라 이름에 들어간 글자로 추정했어요. 실제와 다를 수 있어요.</div>' +
+        '<button class="btn wide sm" style="margin-top:8px" data-act="menu-pg" data-zh="' + esc(d.zh) + '">파파고로 번역 보기</button>') +
       '<button class="btn primary wide" data-act="menu-show" data-zh="' + esc(d.zh) + '" data-ko="' + esc(d.ko) + '">점원에게 “이거 주세요” 보여 주기</button>' +
       '<button class="btn wide sm" data-act="menu-dish-close">닫기</button></section>';
     document.body.appendChild(el);
@@ -1962,12 +2111,15 @@
       case 'menu-cam': { var ic = $('#menuCam'); if (ic) { ic.value = ''; ic.click(); } break; }
       case 'menu-pick': { var ip = $('#menuPick'); if (ip) { ip.value = ''; ip.click(); } break; }
       case 'menu-paste': M.paste = !M.paste; render(); if (M.paste) { var ta = $('#menuText'); if (ta) ta.focus(); } break;
-      case 'menu-paste-go': { var tx = $('#menuText'); var val = tx ? tx.value : ''; if (!val.trim()) { toast('메뉴판 글자를 붙여넣어 주세요.'); break; } M.paste = false; M.img = ''; menuApply(menuSplit(val)); break; }
-      case 'menu-sample': M.img = ''; M.paste = false; menuApply(MB.samples); break;
+      case 'menu-paste-go': { var tx = $('#menuText'); var val = tx ? tx.value : ''; if (!val.trim()) { toast('메뉴판 글자를 붙여넣어 주세요.'); break; } M.paste = false; M.img = ''; M.hidden = 0; menuApply(menuSplit(val), false); break; }
+      case 'menu-sample': M.img = ''; M.paste = false; M.hidden = 0; menuApply(MB.samples, false); break;
       case 'menu-clear': M.dishes = null; M.unknown = []; M.img = ''; M.err = ''; render(); break;
       case 'menu-cat': M.cat = el.getAttribute('data-cat'); { var bk = $('#menuBook'); if (bk) bk.innerHTML = menuBookList(); $$('.mcats .chip').forEach(function (c) { c.classList.toggle('on', c.getAttribute('data-cat') === M.cat); }); } break;
       case 'menu-dish': { var i = +el.getAttribute('data-i'); var d = el.getAttribute('data-src') === 'book' ? Object.assign({ price: '', known: true }, MB.dishes[i]) : M.dishes[i]; if (d) openDish(d); break; }
       case 'menu-dish-close': closeDish(); break;
+      case 'menu-papago': if (M.raw) openUrl(papagoUrl(M.raw)); break;
+      case 'menu-pg': openUrl(papagoUrl(el.getAttribute('data-zh'))); break;
+      case 'menu-unk-pg': { var uu = M.unknown[+el.getAttribute('data-i')]; if (uu) openUrl(papagoUrl(uu.zh)); break; }
       case 'menu-show': closeDish(); showZh({ label: '점원에게 보여 주는 화면', pre: '请给我这个 · 이거 주세요', zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko'), kr: '' }); break;
       case 'menu-unk': { var u = M.unknown[+el.getAttribute('data-i')]; if (u) showZh({ label: '점원에게 보여 주는 화면', pre: '这是什么菜？ · 이건 무슨 요리예요?', zh: u.zh, ko: '사전에 없는 메뉴예요. 점원에게 물어보세요.' }); break; }
       case 'cat': state.cat = el.getAttribute('data-cat'); state.q = ''; go('places'); break;

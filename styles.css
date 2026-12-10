@@ -592,3 +592,13 @@ ol.bullet li{margin-bottom:7px}
 .md-info p{font-size:15px;line-height:1.45;margin-top:2px}
 .mdetail .btn.primary{margin-top:12px}
 .mdetail .btn.wide.sm{margin-top:8px}
+.mhid{margin:0 0 10px}
+.mpapago{margin:0 0 12px}
+.munk-row .mini{flex:none;font-size:12px;font-weight:800;color:var(--accent);padding:6px 10px;border-radius:10px;border:1px solid var(--line);min-height:34px}
+.md-gloss{margin:0 0 10px;padding:12px;border-radius:14px;background:var(--card-2)}
+.md-gloss small{display:block;font-size:12px;font-weight:800;color:var(--muted);margin-bottom:8px}
+.md-gloss > div{display:flex;flex-wrap:wrap;gap:6px}
+.gl{display:flex;flex-direction:column;align-items:center;padding:6px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.gl b{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:18px}
+.gl i{font-style:normal;font-size:12px;color:var(--ink-2);margin-top:2px}
+.gl.none i{color:var(--muted)}
