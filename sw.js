@@ -2,7 +2,7 @@
  * 경로는 모두 상대 경로라 GitHub Pages 하위 경로(/저장소이름/)에서도 동작합니다.
  * 새 버전을 올리면 install에서 바로 skipWaiting → 열려 있는 화면은 다음 실행 때 자동으로 새 버전이 됩니다.
  */
-var CACHE = 'shanghai-trip-v8';
+var CACHE = 'shanghai-trip-v9';
 var ASSETS = [
   './',
   './index.html',
@@ -74,22 +74,16 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  // 새 버전이 바로 보이도록: 먼저 인터넷에서 받고, 안 되면(오프라인) 저장본을 써요
   event.respondWith(
-    caches.match(req).then(function (hit) {
-      if (hit) {
-        // 뒤에서 조용히 최신 파일로 갱신
-        fetch(req).then(function (res) {
-          if (res && res.ok) caches.open(CACHE).then(function (c) { c.put(req, res.clone()); });
-        }).catch(function () { });
-        return hit;
+    fetch(req, { cache: 'no-cache' }).then(function (res) {
+      if (res && res.ok && res.type === 'basic') {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
       }
-      return fetch(req).then(function (res) {
-        if (res && res.ok && res.type === 'basic') {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        }
-        return res;
-      });
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (hit) { return hit || caches.match(req, { ignoreSearch: true }); });
     })
   );
 });
