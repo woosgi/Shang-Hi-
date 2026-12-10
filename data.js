@@ -8,7 +8,7 @@
 window.SH_DATA = {
   meta: {
     updated: "2026-12-10",
-    title: "상하이 여행",
+    title: "Shang-Hi👋",
     note: "요금·운행시간은 2026-12-10에 확인한 값입니다. 현지 사정으로 바뀔 수 있어요."
   },
 
