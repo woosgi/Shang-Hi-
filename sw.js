@@ -2,7 +2,7 @@
  * 경로는 모두 상대 경로라 GitHub Pages 하위 경로(/저장소이름/)에서도 동작합니다.
  * 새 버전을 올리면 install에서 바로 skipWaiting → 열려 있는 화면은 다음 실행 때 자동으로 새 버전이 됩니다.
  */
-var CACHE = 'shanghai-trip-v5';
+var CACHE = 'shanghai-trip-v6';
 var ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ var ASSETS = [
   './app.js',
   './config.js',
   './data.js',
+  './menu-data.js',
   './nav.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',

@@ -260,7 +260,7 @@
     var el = document.createElement('div');
     el.className = 'showzh';
     el.innerHTML =
-      '<div class="zh-top"><span class="zh-label">기사님께 보여 주는 화면</span>' +
+      '<div class="zh-top"><span class="zh-label">' + esc(opts.label || '기사님께 보여 주는 화면') + '</span>' +
       '<button class="close" data-act="zh-close">닫기</button></div>' +
       (opts.pre ? '<div class="pre">' + esc(opts.pre) + '</div>' : '') +
       '<div class="big">' + esc(opts.zh) + '</div>' +
@@ -362,11 +362,12 @@
     var greet = hour < 6 ? '늦은 밤이에요' : hour < 12 ? '좋은 아침이에요' : hour < 18 ? '좋은 오후예요' : '좋은 저녁이에요';
     return '<section class="hero"><p class="greet">' + greet + ' · 필요한 걸 바로 여세요</p></section>' +
       '<div class="big4">' +
-      '<button class="bigbtn" data-act="open-walk"><span class="bi">🚶</span><span class="bt">도보 길찾기</span><span class="bs">출발·도착 검색 + 지도</span></button>' +
+      '<button class="bigbtn" data-act="tab" data-tab="menu"><span class="bi">🍜</span><span class="bt">메뉴판 번역</span><span class="bs">찍으면 한국어로</span></button>' +
       '<button class="bigbtn" data-act="open-taxi"><span class="bi">🚕</span><span class="bt">택시</span><span class="bs">제대로 가는지 확인</span></button>' +
       '<button class="bigbtn" data-act="tab" data-tab="places"><span class="bi">🔎</span><span class="bt">장소 검색</span><span class="bs">한국어로 찾기</span></button>' +
       '<button class="bigbtn danger" data-act="tab" data-tab="emergency"><span class="bi">🆘</span><span class="bt">위급상황</span><span class="bs">경찰·구급차·영사관·병원</span></button>' +
       '</div>' +
+      '<button class="card phraserow" data-act="open-walk"><b>🚶 도보 길찾기</b><span class="zh-sub">출발·도착을 고르면 애플 지도 앱으로 안내</span><span class="arrow">›</span></button>' +
 
       (h ? '<article class="card placecat"><div class="pc-tap static"><div class="pc-title">' + esc(h.ko) + '</div>' +
         (h.zh ? '<div class="zh-sub">' + esc(h.zh) + '</div>' : '') +
@@ -581,6 +582,7 @@
   function viewMore() {
     var h = hotel();
     var rows = [
+      { t: '메뉴판 번역', s: '찍거나 붙여넣으면 한국어로', act: 'tab', tab: 'menu' },
       { t: '회화', s: '택시·호텔·식당에서 쓸 문장', act: 'tab', tab: 'phrases' },
       { t: '교통', s: '공항에서 시내로 · 택시 요금 · 지하철', act: 'tab', tab: 'info' },
       { t: '내 숙소', s: h ? (h.name + ' · ' + (h.zh || '')) : '숙소를 등록하면 택시 버튼이 바로 붙어요', act: 'edit-hotel' },
@@ -620,13 +622,259 @@
       '<article class="card"><h2>도보·택시 경로</h2><div class="small">OpenStreetMap 데이터를 쓰는 FOSSGIS 공개 라우팅(도보·자동차)에서 받아옵니다. 지도 그림은 직접 그린 참고용 도식이고, 실제 턴바이트는 애플 지도·고덕지도로 넘기는 게 가장 정확해요.</div></article>';
   }
 
+  /* ── 메뉴판 번역 ───────────────────────────────
+   * 아이폰 앱(상하이 클로드)의 메뉴판 기능을 웹으로 옮겼어요.
+   * 1) 사진 → 글자 읽기(Tesseract, 인터넷 필요)  2) 아이폰 카메라 '텍스트 인식'으로 복사해 붙여넣기(오프라인 OK)
+   * 3) 메뉴 사전에서 찾기. 읽은 글자는 앱에 넣은 98개 메뉴 사전 + 재료·조리법 단어로 풀어요. */
+  var MB = window.SH_MENU || { dishes: [], ingWords: [], kindWords: [], modWords: [], samples: [], cats: [] };
+  var MBsorted = MB.dishes.slice().sort(function (a, b) { return b.zh.length - a.zh.length; });
+  var M = { dishes: null, unknown: [], img: '', busy: false, prog: 0, stage: '', err: '', q: '', cat: '전체', paste: false };
+  var SPICE = [['안 매움', 's0'], ['약간 매움', 's1'], ['매움', 's2'], ['아주 매움', 's3']];
+  var HANZI = /[㐀-鿿]/;
+
+  function menuSpice(zh) {
+    if (/麻辣|水煮|香辣|辣子/.test(zh)) return 3;
+    if (/微辣|小辣/.test(zh)) return 1;
+    if (/辣|干锅/.test(zh)) return 2;
+    return 0;
+  }
+  function menuPrice(line) {
+    var m = line.match(/[¥￥]\s*(\d{1,4}(?:\.\d{1,2})?)/) || line.match(/(\d{1,4}(?:\.\d{1,2})?)\s*元/) || line.match(/(\d{1,4})\s*块/) ||
+      line.match(/(?:^|\s)(\d{1,4}(?:\.\d{1,2})?)\s*$/);
+    return m ? '¥' + m[1] : '';
+  }
+  // 사전에 없는 이름을 재료·종류·조리법 단어로 풀어요 (예: 鲜肉锅贴 → 돼지고기 군만두)
+  function menuDescribe(zh) {
+    var rest = zh, kind = '', cat = '', ings = [], mods = [];
+    MB.kindWords.slice().sort(function (a, b) { return b[0].length - a[0].length; }).forEach(function (w) {
+      if (rest.indexOf(w[0]) >= 0) { if (!kind) { kind = w[1]; cat = w[2]; } rest = rest.split(w[0]).join(' '); }
+    });
+    MB.ingWords.slice().sort(function (a, b) { return b[0].length - a[0].length; }).forEach(function (w) {
+      if (rest.indexOf(w[0]) >= 0) { if (ings.indexOf(w[1]) < 0) ings.push(w[1]); rest = rest.split(w[0]).join(' '); }
+    });
+    MB.modWords.forEach(function (w) { if (zh.indexOf(w[0]) >= 0 && mods.indexOf(w[1]) < 0) mods.push(w[1]); });
+    if (!kind && !ings.length) return null;
+    var parts = [];
+    if (mods[0] && (!kind || mods[0] !== '구운')) parts.push(mods[0]);
+    parts = parts.concat(ings.slice(0, 2));
+    if (kind) parts.push(kind);
+    var name = parts.join(' ') + (kind ? '' : ' 요리');
+    if (/汤$/.test(zh) && kind && kind !== '수프') name += ' 탕';
+    var sp = menuSpice(zh);
+    var taste = sp >= 3 ? '아주 맵고 얼얼한 편이에요' : sp === 2 ? '매콤한 편이에요' : mods.indexOf('탕수') >= 0 ? '새콤달콤해요' :
+      mods.indexOf('간장 조림') >= 0 ? '달짝지근하고 짭짤해요' : cat === '음료' ? '이름에 적힌 재료 맛이 나는 음료예요' : '담백한 편이에요';
+    return { ko: name, cat: cat || '메뉴', spice: sp, taste: taste,
+      ing: ings.length ? ings.join(', ') + ' (이름에서 읽은 재료)' : '이름에 재료가 안 적혀 있어요. 점원에게 확인하세요' };
+  }
+  function menuRead(lines) {
+    var dishes = [], unknown = [], seen = {};
+    var skip = /菜单|本店|欢迎|电话|地址|营业|微信|扫码|谢谢|免费|价格|单位|招聘|请/;
+    lines.forEach(function (raw) {
+      var line = String(raw || '').replace(/\s+/g, ' ').trim();
+      // 한자 사이 띄어쓰기 없애기 (글자 읽기가 小 笼 包처럼 띄우는 경우)
+      for (var k = 0; k < 3; k++) line = line.replace(/([㐀-鿿])\s+([㐀-鿿])/g, '$1$2');
+      if (line.length < 2 || line.length > 40 || !HANZI.test(line) || skip.test(line)) return;
+      var price = menuPrice(line);
+      var clean = line.replace(/[¥￥]/g, '').replace(/\d+(?:\.\d+)?/g, '').replace(/[元块份\/／|｜·•.,，。:：()（）\[\]【】\-—_~*#★☆]/g, ' ')
+        .replace(/[A-Za-z]+/g, ' ').replace(/\s+/g, '').trim();
+      if (clean.length < 2) return;
+      var hit = null;
+      for (var i = 0; i < MBsorted.length; i++) {
+        if (clean.indexOf(MBsorted[i].zh) >= 0 && MBsorted[i].zh.length * 2 + 2 >= clean.length) { hit = MBsorted[i]; break; }
+      }
+      if (hit) {
+        if (seen[hit.zh]) return; seen[hit.zh] = 1;
+        dishes.push({ zh: hit.zh, ko: hit.ko, spice: hit.spice, ing: hit.ing, taste: hit.taste, tip: hit.tip, cat: hit.cat, price: price, known: true });
+        return;
+      }
+      if (clean.length > 14 || seen[clean]) return; seen[clean] = 1;
+      var d = menuDescribe(clean);
+      if (d) dishes.push({ zh: clean, ko: d.ko, spice: d.spice, ing: d.ing, taste: d.taste, cat: d.cat, price: price, known: false,
+        tip: '점원에게 이 화면을 보여 주며 “这个(저거)” 하면 돼요. 고수·땅콩이 싫으면 아래 문장을 보여 주세요.' });
+      else unknown.push({ zh: clean, price: price });
+    });
+    return { dishes: dishes, unknown: unknown };
+  }
+  function menuSplit(text) {
+    return String(text || '').replace(/(元|块|[¥￥]\s*\d+(?:\.\d+)?)\s+/g, '$1\n').split(/[\n\r]+/);
+  }
+  function menuApply(lines) {
+    var r = menuRead(lines);
+    M.dishes = r.dishes; M.unknown = r.unknown; M.busy = false; M.stage = '';
+    M.err = (!r.dishes.length && !r.unknown.length) ? '메뉴 글자를 찾지 못했어요. 메뉴판을 정면에서 밝게 다시 찍거나, 아래 ‘복사해서 붙여넣기’를 써 보세요.' : '';
+    if (state.tab === 'menu') { render(); var res = $('#menuRes'); if (res) res.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  }
+
+  /* 사진 글자 읽기: 처음 한 번 인터넷으로 글자 인식 도구(약 5MB)를 받아 와요 */
+  var ocrWorker = null;
+  function loadOcr() {
+    if (window.Tesseract) return Promise.resolve();
+    var srcs = ['https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', 'https://unpkg.com/tesseract.js@5/dist/tesseract.min.js'];
+    function attempt(i) {
+      if (i >= srcs.length) return Promise.reject(new Error('ocr load'));
+      return new Promise(function (ok, fail) {
+        var s = document.createElement('script'); s.src = srcs[i]; s.async = true;
+        s.onload = function () { window.Tesseract ? ok() : fail(); }; s.onerror = fail;
+        document.head.appendChild(s);
+      }).catch(function () { return attempt(i + 1); });
+    }
+    return attempt(0);
+  }
+  function menuProgress() {
+    var b = $('#ocrBar'), t = $('#ocrText');
+    if (b) b.style.width = Math.round(M.prog * 100) + '%';
+    if (t) t.textContent = M.stage;
+  }
+  function shrinkImage(file) {
+    return new Promise(function (ok, fail) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var max = 1800, sc = Math.min(1, max / Math.max(img.width, img.height));
+        var c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        var x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); fail(new Error('img')); };
+      img.src = url;
+    });
+  }
+  function menuScan(file) {
+    if (!file) return;
+    M.busy = true; M.err = ''; M.prog = 0.02; M.stage = '사진을 준비하는 중…'; M.dishes = null; M.unknown = [];
+    shrinkImage(file).then(function (canvas) {
+      M.img = canvas.toDataURL('image/jpeg', 0.7);
+      render();
+      if (!navigator.onLine) throw new Error('offline');
+      M.stage = '글자 읽는 도구를 준비하는 중… (처음 한 번만 몇 초 걸려요)'; menuProgress();
+      return loadOcr().then(function () {
+        if (ocrWorker) return ocrWorker;
+        return window.Tesseract.createWorker('chi_sim', 1, {
+          logger: function (m) {
+            if (m.status === 'recognizing text') { M.prog = 0.35 + m.progress * 0.65; M.stage = '메뉴판 글자를 읽는 중… ' + Math.round(m.progress * 100) + '%'; }
+            else if (/load|init/.test(m.status || '')) { M.prog = Math.min(0.34, 0.05 + (m.progress || 0) * 0.3); }
+            menuProgress();
+          }
+        }).then(function (w) { ocrWorker = w; return w; });
+      }).then(function (w) { return w.recognize(canvas); });
+    }).then(function (res) {
+      var text = (res && res.data && res.data.text) || '';
+      menuApply(menuSplit(text));
+    }).catch(function (e) {
+      M.busy = false;
+      M.err = (e && e.message === 'offline')
+        ? '인터넷이 없어서 사진 글자를 읽을 수 없어요. 아래 ‘복사해서 붙여넣기’는 인터넷 없이도 돼요.'
+        : '사진 글자를 읽지 못했어요. 아래 ‘복사해서 붙여넣기’를 써 보세요. 아이폰 카메라가 더 정확하게 읽어요.';
+      render();
+    });
+  }
+
+  function spiceChip(n) { var s = SPICE[Math.max(0, Math.min(3, n | 0))]; return '<span class="mchip ' + s[1] + '">🌶 ' + s[0] + '</span>'; }
+  function dishRow(d, src, i) {
+    return '<button class="mdish" data-act="menu-dish" data-src="' + src + '" data-i="' + i + '">' +
+      '<div class="mdish-main"><b>' + esc(d.ko) + '</b><span class="mzh">' + esc(d.zh) + '</span>' +
+      '<div class="mchips">' + spiceChip(d.spice) + '<span class="mchip">' + esc(d.cat) + '</span>' +
+      (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + '</div></div>' +
+      (d.price ? '<span class="mprice">' + esc(d.price) + '</span>' : '') + '<span class="arrow">›</span></button>';
+  }
+  function menuBookList() {
+    var q = M.q.trim(), list = MB.dishes.filter(function (d) {
+      if (M.cat !== '전체' && d.cat !== M.cat) return false;
+      if (!q) return true;
+      return d.zh.indexOf(q) >= 0 || d.ko.replace(/\s/g, '').indexOf(q.replace(/\s/g, '')) >= 0 || d.ing.indexOf(q) >= 0 || d.cat.indexOf(q) >= 0;
+    });
+    if (!list.length) return '<div class="empty small">찾는 메뉴가 없어요. 메뉴판 글자를 그대로 붙여넣어 보세요.</div>';
+    return list.map(function (d) { return dishRow(Object.assign({ known: true }, d), 'book', MB.dishes.indexOf(d)); }).join('');
+  }
+  var MENU_PHRASES = [
+    ['이거 주세요', '请给我这个', '칭 게이 워 쩌거'], ['맵지 않게 해 주세요', '不要辣', '부야오 라'],
+    ['조금만 맵게 해 주세요', '少辣', '샤오 라'], ['고수 빼 주세요', '不要香菜', '부야오 샹차이'],
+    ['땅콩 빼 주세요', '不要花生', '부야오 화성'], ['이거 매워요?', '这个辣吗？', '쩌거 라 마?'],
+    ['계산할게요', '买单', '마이단']
+  ];
+
+  function viewMenu() {
+    var hasRes = M.dishes !== null;
+    var html = '<section class="view-head"><h1>메뉴판 번역</h1><p>찍거나 붙여넣으면 한국어 이름·재료·맛·맵기를 알려 드려요.</p></section>' +
+      '<div class="mgo">' +
+      '<button class="mgo-btn primary" data-act="menu-cam"><span class="mi">📷</span><b>메뉴판 찍기</b><small>사진으로 읽기</small></button>' +
+      '<button class="mgo-btn" data-act="menu-paste"><span class="mi">📋</span><b>복사해서 붙여넣기</b><small>더 정확 · 인터넷 없이</small></button>' +
+      '</div>' +
+      '<input type="file" id="menuCam" accept="image/*" capture="environment" hidden data-act="menu-file">' +
+      '<input type="file" id="menuPick" accept="image/*" hidden data-act="menu-file">' +
+      '<div class="mlinks"><button class="linkbtn" data-act="menu-pick">앨범에서 사진 고르기</button><span>·</span>' +
+      '<button class="linkbtn" data-act="menu-sample">예시 메뉴판으로 보기</button></div>';
+
+    if (M.paste) {
+      html += '<article class="card mpaste">' +
+        '<b>아이폰 카메라로 글자 복사하는 법</b>' +
+        '<ol class="msteps"><li><b>카메라</b> 앱을 열고 메뉴판을 비춰요.</li>' +
+        '<li>오른쪽 아래 <b>글자 아이콘</b>(네모 안 줄 3개)을 눌러요.</li>' +
+        '<li><b>모두 복사</b>를 누르고, 아래 칸을 길게 눌러 붙여넣어요.</li></ol>' +
+        '<div class="small">사진 앱에서 메뉴판 사진의 글자를 길게 눌러도 복사할 수 있어요.</div>' +
+        '<textarea id="menuText" placeholder="여기에 붙여넣기 (예: 小笼包 28元)"></textarea>' +
+        '<div class="grid2"><button class="btn sm" data-act="menu-paste">닫기</button>' +
+        '<button class="btn primary sm" data-act="menu-paste-go">번역하기</button></div></article>';
+    }
+    if (M.busy || M.img) {
+      html += '<article class="card mscan">' + (M.img ? '<img class="mimg" src="' + M.img + '" alt="찍은 메뉴판">' : '') +
+        (M.busy ? '<div class="mprog"><div class="bar"><i id="ocrBar" style="width:' + Math.round(M.prog * 100) + '%"></i></div>' +
+          '<div class="small" id="ocrText">' + esc(M.stage) + '</div></div>' : '') + '</article>';
+    }
+    if (M.err) html += '<div class="errbox">' + esc(M.err) + '</div>';
+    if (hasRes && (M.dishes.length || M.unknown.length)) {
+      html += '<div id="menuRes"><div class="mres-head"><h2>메뉴 ' + M.dishes.length + '개</h2>' +
+        '<button class="linkbtn" data-act="menu-clear">지우기</button></div>' +
+        '<div class="small mres-sub">눌러서 재료·맛·먹는 법을 보고, 점원에게 화면을 보여 주세요.</div>' +
+        '<div class="mlist">' + M.dishes.map(function (d, i) { return dishRow(d, 'res', i); }).join('') + '</div>' +
+        (M.unknown.length ? '<h2 class="grouptitle">읽었지만 무슨 메뉴인지 모르는 것</h2><div class="card munk">' +
+          M.unknown.map(function (u, i) {
+            return '<button class="munk-row" data-act="menu-unk" data-i="' + i + '"><span class="mzh">' + esc(u.zh) + '</span>' +
+              (u.price ? '<span class="mprice">' + esc(u.price) + '</span>' : '') + '<span class="arrow">›</span></button>';
+          }).join('') + '<div class="tiny">눌러서 점원에게 보여 주고 물어보세요.</div></div>' : '') + '</div>';
+    }
+    html += '<h2 class="grouptitle">식당에서 쓰는 말</h2><div class="mphr">' + MENU_PHRASES.map(function (p) {
+      return '<button class="mphr-b" data-act="show-phrase" data-ko="' + esc(p[0]) + '" data-zh="' + esc(p[1]) + '" data-kr="' + esc(p[2]) + '">' +
+        '<b>' + esc(p[0]) + '</b><span>' + esc(p[1]) + '</span></button>';
+    }).join('') + '</div>';
+    html += '<h2 class="grouptitle">메뉴 사전 (' + MB.dishes.length + '개)</h2>' +
+      '<div class="searchwrap"><input id="menuq" type="search" autocomplete="off" placeholder="한국어나 중국어로 찾기 (예: 만두, 小笼包)" value="' + esc(M.q) + '"></div>' +
+      '<div class="chips mcats">' + ['전체'].concat(MB.cats).map(function (c) {
+        return '<button class="chip' + (M.cat === c ? ' on' : '') + '" data-act="menu-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+      }).join('') + '</div><div class="mlist" id="menuBook">' + menuBookList() + '</div>';
+    return html;
+  }
+
+  function openDish(d) {
+    closeDish();
+    var el = document.createElement('div');
+    el.className = 'mdetail'; el.id = 'mdetail';
+    el.innerHTML = '<div class="mdetail-bg" data-act="menu-dish-close"></div><section class="mdetail-sheet">' +
+      '<div class="grab"><i></i></div>' +
+      '<div class="md-zh">' + esc(d.zh) + '</div><h2 class="md-ko">' + esc(d.ko) + '</h2>' +
+      '<div class="mchips">' + spiceChip(d.spice) + '<span class="mchip">' + esc(d.cat) + '</span>' +
+      (d.price ? '<span class="mchip">메뉴판 ' + esc(d.price) + '</span>' : '') + (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + '</div>' +
+      '<div class="md-info">' +
+      '<div><span>🥬</span><div><small>주재료</small><p>' + esc(d.ing) + '</p></div></div>' +
+      '<div><span>😋</span><div><small>맛</small><p>' + esc(d.taste) + '</p></div></div>' +
+      '<div><span>🍴</span><div><small>이렇게 드세요</small><p>' + esc(d.tip) + '</p></div></div>' +
+      '</div>' +
+      (d.known ? '' : '<div class="tiny">사전에 없는 메뉴라 이름에 들어간 글자로 추정했어요. 실제와 다를 수 있어요.</div>') +
+      '<button class="btn primary wide" data-act="menu-show" data-zh="' + esc(d.zh) + '" data-ko="' + esc(d.ko) + '">점원에게 “이거 주세요” 보여 주기</button>' +
+      '<button class="btn wide sm" data-act="menu-dish-close">닫기</button></section>';
+    document.body.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('on'); });
+  }
+  function closeDish() { var el = $('#mdetail'); if (el) el.remove(); }
+
   /* ── 라우팅 ─────────────────────────────────── */
   var state = { tab: 'home', q: '', cat: '전체', pcat: '전체' };
   var VIEWS = {
     home: viewHome, places: viewPlaces, emergency: viewEmergency, more: viewMore,
-    phrases: viewPhrases, info: viewInfo, install: viewInstall, about: viewAbout
+    phrases: viewPhrases, info: viewInfo, install: viewInstall, about: viewAbout, menu: viewMenu
   };
   function tabOf(tab) {
+    if (tab === 'menu') return 'home';
     if (tab === 'phrases' || tab === 'info' || tab === 'install' || tab === 'about') return 'more';
     return tab;
   }
@@ -1711,6 +1959,17 @@
     var p = id ? byId(id) : null;
     switch (act) {
       case 'tab': go(el.getAttribute('data-tab')); break;
+      case 'menu-cam': { var ic = $('#menuCam'); if (ic) { ic.value = ''; ic.click(); } break; }
+      case 'menu-pick': { var ip = $('#menuPick'); if (ip) { ip.value = ''; ip.click(); } break; }
+      case 'menu-paste': M.paste = !M.paste; render(); if (M.paste) { var ta = $('#menuText'); if (ta) ta.focus(); } break;
+      case 'menu-paste-go': { var tx = $('#menuText'); var val = tx ? tx.value : ''; if (!val.trim()) { toast('메뉴판 글자를 붙여넣어 주세요.'); break; } M.paste = false; M.img = ''; menuApply(menuSplit(val)); break; }
+      case 'menu-sample': M.img = ''; M.paste = false; menuApply(MB.samples); break;
+      case 'menu-clear': M.dishes = null; M.unknown = []; M.img = ''; M.err = ''; render(); break;
+      case 'menu-cat': M.cat = el.getAttribute('data-cat'); { var bk = $('#menuBook'); if (bk) bk.innerHTML = menuBookList(); $$('.mcats .chip').forEach(function (c) { c.classList.toggle('on', c.getAttribute('data-cat') === M.cat); }); } break;
+      case 'menu-dish': { var i = +el.getAttribute('data-i'); var d = el.getAttribute('data-src') === 'book' ? Object.assign({ price: '', known: true }, MB.dishes[i]) : M.dishes[i]; if (d) openDish(d); break; }
+      case 'menu-dish-close': closeDish(); break;
+      case 'menu-show': closeDish(); showZh({ label: '점원에게 보여 주는 화면', pre: '请给我这个 · 이거 주세요', zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko'), kr: '' }); break;
+      case 'menu-unk': { var u = M.unknown[+el.getAttribute('data-i')]; if (u) showZh({ label: '점원에게 보여 주는 화면', pre: '这是什么菜？ · 이건 무슨 요리예요?', zh: u.zh, ko: '사전에 없는 메뉴예요. 점원에게 물어보세요.' }); break; }
       case 'cat': state.cat = el.getAttribute('data-cat'); state.q = ''; go('places'); break;
       case 'pcat': state.pcat = el.getAttribute('data-cat'); render(); break;
       case 'call': openUrl('tel:' + el.getAttribute('data-tel')); break;
@@ -1833,7 +2092,7 @@
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el) return;
     var act = el.getAttribute('data-act');
-    if (act === 'pick-dest' || act === 'pick-origin') return;
+    if (act === 'pick-dest' || act === 'pick-origin' || act === 'menu-file') return;
     e.preventDefault();
     handleAct(act, el);
   });
@@ -1842,6 +2101,7 @@
     var el = e.target;
     if (!el || !el.getAttribute) return;
     var act = el.getAttribute('data-act');
+    if (act === 'menu-file') { menuScan(el.files && el.files[0]); return; }
     if (act === 'pick-dest') {
       T.place = byId(el.value) || null;
       T.route = null; T.started = false; T.state = 'ready'; T.err = '';
@@ -1854,6 +2114,7 @@
 
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'rtq') { onSearchInput(e.target.value); return; }
+    if (e.target && e.target.id === 'menuq') { M.q = e.target.value; var bk = $('#menuBook'); if (bk) bk.innerHTML = menuBookList(); return; }
     if (!e.target || e.target.id !== 'q') return;
     state.q = e.target.value;
     var list = $('#plist');
