@@ -885,7 +885,13 @@
    * 사진(또는 붙여넣은 글자)을 AI에게 보내 메뉴 전체를 한국어로 설명받아요.
    * 키는 이 휴대폰에만 저장돼요(저장소·서버에 안 올라가요). Gemini(무료), Claude, OpenAI 키를 넣으면 자동으로 알아봐요. */
   var AI_KEY = 'sh_ai_key';
-  function aiKey() { try { return (localStorage.getItem(AI_KEY) || '').trim(); } catch (e) { return ''; } }
+  function aiKey() {
+    var k = '';
+    try { k = (localStorage.getItem(AI_KEY) || '').trim(); } catch (e) { }
+    // 사이트에 넣어 둔 공용 키가 있으면 키 입력 없이 바로 써요 (config.js)
+    return k || String((window.SH_CONFIG && window.SH_CONFIG.aiKey) || '').trim();
+  }
+  function aiBuiltIn() { var k = ''; try { k = localStorage.getItem(AI_KEY) || ''; } catch (e) { } return !k && !!(window.SH_CONFIG && window.SH_CONFIG.aiKey); }
   function aiProvider(k) {
     k = k || aiKey();
     if (/^sk-ant-/.test(k)) return 'claude';
@@ -1020,6 +1026,7 @@
   }
   function aiKeyCard(open) {
     var k = aiKey(), prov = aiProvider(k);
+    if (k && !open && aiBuiltIn()) return '';
     if (k && !open) {
       return '<div class="mai-on"><span>✨ ' + AI_NAME[prov] + ' 연결됨 · AI가 읽어요</span>' +
         '<button class="linkbtn" data-act="ai-key-open">키 바꾸기</button></div>';

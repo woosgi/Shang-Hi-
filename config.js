@@ -8,5 +8,8 @@
  * 비워 두면 오픈스트리트맵 지도와 길찾기로 동작해요.
  */
 window.SH_CONFIG = {
+  // 메뉴판 AI 키 (Gemini AIza…). 넣어 두면 누구나 키 입력 없이 사진만 찍으면 돼요.
+  // 꼭 Google Cloud에서 이 키를 'woosgi.github.io' 웹사이트에서만 쓰도록 제한해 두세요.
+  aiKey: '',
   mapkitToken: ''
 };
