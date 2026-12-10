@@ -937,7 +937,11 @@
     return Promise.race([
       fetch(url, init).then(function (r) {
         return r.text().then(function (body) {
-          if (!r.ok) { var e = new Error('http ' + r.status); e.status = r.status; e.body = body; throw e; }
+          if (!r.ok) {
+            var e = new Error('http ' + r.status); e.status = r.status; e.body = body;
+            try { var ej = JSON.parse(body); var em = ej.error && (ej.error.message || ej.error.status); if (em) e.body = String(em); } catch (x) { }
+            throw e;
+          }
           return JSON.parse(body);
         });
       }),
@@ -986,8 +990,17 @@
           return post('https://aiplatform.googleapis.com/v1/publishers/google/models/' + m + ':generateContent');
         });
       };
-      if (/^AQ\./.test(key)) return vertex().catch(function (e1) { return studio().catch(function () { throw e1; }); });
-      return studio();
+      // 일반 Gemini 주소를 먼저, 안 되면 Vertex 주소로. 둘 다 안 되면 두 오류를 함께 보여 줘요
+      return studio().catch(function (e1) {
+        if (!/^AQ\./.test(key)) throw e1;
+        return vertex().catch(function (e2) {
+          var e = e1.status ? e1 : e2;
+          var both = new Error('both'); both.status = e.status;
+          both.body = '[Gemini] ' + (e1.status ? 'HTTP ' + e1.status + ' ' : '') + String(e1.body || e1.message || '').slice(0, 260) +
+            ' / [Vertex] ' + (e2.status ? 'HTTP ' + e2.status + ' ' : '') + String(e2.body || e2.message || '').slice(0, 140);
+          throw both;
+        });
+      });
     }
     if (prov === 'claude') {
       return tryModels(['claude-sonnet-5-5', 'claude-sonnet-4-5', 'claude-haiku-5-5'], function (model) {
@@ -1051,7 +1064,7 @@
       .catch(function (e) {
         clearInterval(tick);
         M.busy = false; M.err = aiErrText(e);
-        M.errDetail = '오류 정보: ' + (e && e.status ? 'HTTP ' + e.status + ' ' : '') + ((e && e.body) || (e && e.message) || '').toString().replace(/\s+/g, ' ').slice(0, 220);
+        M.errDetail = '오류 정보: ' + (e && e.status ? 'HTTP ' + e.status + ' ' : '') + ((e && e.body) || (e && e.message) || '').toString().replace(/\s+/g, ' ').slice(0, 480);
         // AI가 안 되면 앱 사전으로라도 풀어 줘요
         if (text) { var r = menuRead(menuSplit(text), false); M.dishes = r.dishes; M.unknown = r.unknown; }
         render();
@@ -1179,7 +1192,7 @@
         (M.busy ? '<div class="mprog"><div class="bar"><i id="ocrBar" style="width:' + Math.round(M.prog * 100) + '%"></i></div>' +
           '<div class="small" id="ocrText">' + esc(M.stage) + '</div></div>' : '') + '</article>';
     }
-    if (M.err) html += '<div class="errbox">' + esc(M.err) + (M.errDetail ? '<div class="tiny" style="margin-top:6px;opacity:.8">' + esc(M.errDetail) + '</div>' : '') + '</div>';
+    if (M.err) html += '<div class="errbox">' + esc(M.err) + (M.errDetail ? '<div class="tiny" style="margin-top:6px;opacity:.8;word-break:break-all">' + esc(M.errDetail) + '</div>' : '') + '</div>';
     if (hasRes && (M.dishes.length || M.unknown.length)) {
       html += '<div id="menuRes"><div class="mres-head"><h2>메뉴 ' + M.dishes.length + '개' + (M.shop ? ' <small>· ' + esc(M.shop) + '</small>' : '') + '</h2>' +
         '<button class="linkbtn" data-act="menu-clear">지우기</button></div>' +
