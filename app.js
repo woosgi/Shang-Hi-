@@ -1112,6 +1112,7 @@
       '<li><b>Create API key</b>(API 키 만들기)를 눌러요.</li>' +
       '<li>나온 <b>AIza…</b>로 시작하는 키를 복사해 아래에 붙여넣어요.</li></ol>' +
       '<div class="tiny">Claude(sk-ant-…)나 ChatGPT(sk-…) 키도 넣으면 알아서 써요. 키는 이 휴대폰에만 저장돼요. 친구 폰에도 같은 키를 넣으면 같이 쓸 수 있어요.</div></div>' +
+      '<button class="btn primary wide" style="margin-bottom:10px" data-act="ai-key-clip">📋 복사한 키·링크 붙여넣기 (한 번 누르기)</button>' +
       '<input id="aiKeyIn" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza… 키 붙여넣기" value="' + esc(k) + '">' +
       '<div class="grid2">' + (k ? '<button class="btn sm" data-act="ai-key-del">키 지우기</button>' : '<button class="btn sm" data-act="ai-key-close">나중에</button>') +
       '<button class="btn primary sm" data-act="ai-key-save">저장</button></div></article>';
@@ -2377,9 +2378,20 @@
       case 'menu-dish-close': closeDish(); break;
       case 'ai-key-open': M.keyOpen = true; render(); { var ki = $('#aiKeyIn'); if (ki) ki.scrollIntoView({ block: 'center' }); } break;
       case 'ai-key-close': M.keyOpen = false; M.keyLater = true; render(); break;
+      case 'ai-key-clip': {
+        if (!navigator.clipboard || !navigator.clipboard.readText) { toast('아래 칸을 길게 눌러 붙여넣어 주세요.', 3000); break; }
+        navigator.clipboard.readText().then(function (t) {
+          var m = /(AQ\.[\w-]+|AIza[\w-]+|sk-ant-[\w-]+|sk-[\w-]+)/.exec(String(t || ''));
+          if (!m) { toast('복사한 글에 키가 없어요. 받은 링크나 키를 먼저 복사해 주세요.', 3600); return; }
+          try { localStorage.setItem(AI_KEY, m[1]); } catch (e4) { }
+          M.keyOpen = false; render(); toast('메뉴판 AI가 연결됐어요. 이제 사진만 찍으면 돼요.', 3000);
+        }).catch(function () { toast('붙여넣기가 허용되지 않았어요. 아래 칸을 길게 눌러 붙여넣어 주세요.', 3600); });
+        break;
+      }
       case 'ai-studio': openUrl('https://aistudio.google.com/apikey'); break;
       case 'ai-key-save': {
         var kv = ($('#aiKeyIn') || {}).value || ''; kv = kv.trim();
+        var km = /(AQ\.[\w-]+|AIza[\w-]+|sk-ant-[\w-]+|sk-[\w-]+)/.exec(kv); if (km) kv = km[1];
         if (!aiProvider(kv)) { toast('키 모양이 달라요. AIza… / sk-ant-… / sk-… 로 시작하는 키를 넣어 주세요.', 3600); break; }
         try { localStorage.setItem(AI_KEY, kv); } catch (e2) { }
         M.keyOpen = false; render(); toast(AI_NAME[aiProvider(kv)] + ' 키를 저장했어요. 이제 메뉴판을 찍어 보세요.', 3000); break;
