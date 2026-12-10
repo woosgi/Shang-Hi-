@@ -264,6 +264,7 @@
       '<button class="close" data-act="zh-close">닫기</button></div>' +
       (opts.pre ? '<div class="pre">' + esc(opts.pre) + '</div>' : '') +
       '<div class="big">' + esc(opts.zh) + '</div>' +
+      (opts.kr ? '<div class="kr">🔊 ' + esc(opts.kr) + '</div>' : '') +
       '<div class="ko">' + esc(opts.ko || '') + '</div>' +
       '<div class="acts">' +
       '<button class="btn" data-act="zh-close">닫기</button>' +
@@ -361,21 +362,11 @@
     var greet = hour < 6 ? '늦은 밤이에요' : hour < 12 ? '좋은 아침이에요' : hour < 18 ? '좋은 오후예요' : '좋은 저녁이에요';
     return '<section class="hero"><p class="greet">' + greet + ' · 필요한 걸 바로 여세요</p></section>' +
       '<div class="big4">' +
-      '<button class="bigbtn" data-act="open-walk"><span class="bi">🚶</span><span class="bt">도보 길찾기</span><span class="bs">지금 위치에서 걷는 길</span></button>' +
+      '<button class="bigbtn" data-act="open-walk"><span class="bi">🚶</span><span class="bt">도보 길찾기</span><span class="bs">출발·도착 검색 + 지도</span></button>' +
       '<button class="bigbtn" data-act="open-taxi"><span class="bi">🚕</span><span class="bt">택시</span><span class="bs">제대로 가는지 확인</span></button>' +
       '<button class="bigbtn" data-act="tab" data-tab="places"><span class="bi">🔎</span><span class="bt">장소 검색</span><span class="bs">한국어로 찾기</span></button>' +
-      '<button class="bigbtn danger" data-act="tab" data-tab="emergency"><span class="bi">🆘</span><span class="bt">위급상황</span><span class="bs">연락처·병원</span></button>' +
+      '<button class="bigbtn danger" data-act="tab" data-tab="emergency"><span class="bi">🆘</span><span class="bt">위급상황</span><span class="bs">경찰·구급차·영사관·병원</span></button>' +
       '</div>' +
-
-      '<div class="quicktel">' +
-      '<button data-act="call" data-tel="110"><b>110</b><span>경찰</span></button>' +
-      '<button data-act="call" data-tel="120"><b>120</b><span>구급차</span></button>' +
-      '<button data-act="call" data-tel="+86-21-6295-5000"><b>영사관</b><span>평일 9~17시</span></button>' +
-      '</div>' +
-
-      '<button class="card menuro" data-act="tab" data-tab="emergency">' +
-      '<div><b>긴급 병원 7곳</b><div class="small">한국어 통역 되는 병원 · 전화·택시 바로</div></div>' +
-      '<span class="arrow">›</span></button>' +
 
       (h ? '<article class="card placecat"><div class="pc-tap static"><div class="pc-title">' + esc(h.ko) + '</div>' +
         (h.zh ? '<div class="zh-sub">' + esc(h.zh) + '</div>' : '') +
@@ -394,8 +385,8 @@
 
       '<h2 class="grouptitle">회화</h2>' +
       D.phrases.slice(0, 3).map(function (p) {
-        return '<button class="card phraserow" data-act="show-phrase" data-ko="' + esc(p.ko) + '" data-zh="' + esc(p.zh) + '">' +
-          '<b>' + esc(p.ko) + '</b><span class="zh-sub">' + esc(p.zh) + '</span><span class="arrow">›</span></button>';
+        return '<button class="card phraserow" data-act="show-phrase" data-ko="' + esc(p.ko) + '" data-zh="' + esc(p.zh) + '" data-kr="' + esc(p.kr || '') + '">' +
+          '<b>' + esc(p.ko) + '</b><span class="zh-sub">' + esc(p.zh) + (p.kr ? ' · ' + esc(p.kr) : '') + '</span><span class="arrow">›</span></button>';
       }).join('') +
       '<button class="btn wide sm" data-act="tab" data-tab="phrases">회화 전체 보기</button>' +
 
@@ -459,33 +450,82 @@
   }
 
   /* ── 위급 ───────────────────────────────────── */
+  // 위급할 때 한눈에: ① 신고 번호(크게) ② 전화로 할 말 ③ 영사관 ④ 긴급 병원 ⑤ 상황별 대처
+  var EM_ICON = { police: '👮', ambulance: '🚑', fire: '🚒', traffic: '🚓' };
+  var EM_SAY = [
+    { ko: '저는 한국인 관광객이에요. 중국어를 못해요.', zh: '我是韩国游客，不会说中文。', kr: '워 스 한궈 여우커, 부 후이 숴 중원' },
+    { ko: '영어 할 수 있는 분 바꿔 주세요.', zh: '请找会说英语的人。', kr: '칭 자오 후이 숴 잉위 더 런' },
+    { ko: '사람이 다쳤어요. 구급차를 보내 주세요.', zh: '有人受伤了，请派救护车。', kr: '여우 런 셔우상 러, 칭 파이 지우후처' },
+    { ko: '도둑맞았어요.', zh: '我被偷了。', kr: '워 뻬이 터우 러' }
+  ];
+  function emCallCard(l, big) {
+    return '<button class="em-call' + (big ? ' big' : '') + '" data-act="call" data-tel="' + esc(l.number) + '">' +
+      '<span class="em-ico" aria-hidden="true">' + (EM_ICON[l.id] || '☎') + '</span>' +
+      '<span class="em-name">' + esc(l.ko) + '</span>' +
+      '<span class="em-num">' + esc(l.number) + '</span>' +
+      '<span class="em-note">' + esc(l.note) + '</span>' +
+      '<span class="em-go">눌러서 전화</span></button>';
+  }
   function viewEmergency() {
     var E = D.emergency;
-    return '<section class="view-head"><h1>위급상황</h1><p>버튼을 누르면 바로 걸려요. 인터넷이 없어도 열립니다.</p></section>' +
-      '<div class="telgrid">' + E.hotlines.map(function (l) {
-        return '<button class="tel red" data-act="call" data-tel="' + esc(l.number) + '">' +
-          '<span class="k">' + esc(l.ko) + '</span><span class="n">' + esc(l.number) + '</span>' +
-          '<span class="d">' + esc(l.note) + '</span></button>';
+    var big = E.hotlines.filter(function (l) { return l.id === 'police' || l.id === 'ambulance'; });
+    var small = E.hotlines.filter(function (l) { return l.id !== 'police' && l.id !== 'ambulance'; });
+    var consulate = byId('consulate');
+    var h = hotelPlace();
+    return '<section class="view-head"><h1>위급상황</h1><p>번호를 누르면 바로 전화가 걸려요. 인터넷이 없어도 열려요.</p></section>' +
+
+      // ① 신고
+      '<h2 class="em-h"><span class="em-step">1</span>신고 · 중국 현지 번호 (무료)</h2>' +
+      '<div class="em-grid2">' + big.map(function (l) { return emCallCard(l, true); }).join('') + '</div>' +
+      '<div class="em-grid2">' + small.map(function (l) { return emCallCard(l, false); }).join('') + '</div>' +
+
+      // ② 전화로 할 말
+      '<article class="card em-say"><b>전화가 연결되면 이렇게</b>' +
+      '<div class="small">문장을 누르면 크게 보여 줘요. 한국어 발음대로 읽어도 돼요.</div>' +
+      EM_SAY.map(function (p) {
+        return '<button class="em-line" data-act="show-phrase" data-ko="' + esc(p.ko) + '" data-zh="' + esc(p.zh) + '" data-kr="' + esc(p.kr) + '">' +
+          '<span class="ko">' + esc(p.ko) + '</span><span class="zh">' + esc(p.zh) + '</span><span class="kr">🔊 ' + esc(p.kr) + '</span></button>';
+      }).join('') +
+      (h ? '<button class="btn wide sm" data-act="show-zh" data-id="myhotel">내 숙소 주소 크게 보여 주기 (지금 있는 곳 설명용)</button>'
+         : '<div class="tiny" style="margin-top:8px">숙소를 등록해 두면 여기서 숙소 주소를 바로 보여 줄 수 있어요.</div>') +
+      '</article>' +
+
+      // ③ 영사관
+      '<h2 class="em-h"><span class="em-step">2</span>영사관 · 한국어로 도움</h2>' +
+      '<div class="em-list">' + E.support.map(function (l) {
+        var badge = /24시간/.test(l.ko) ? '<span class="em-badge">24시간</span>' : '';
+        return '<div class="em-row">' +
+          '<div class="em-row-t"><b>' + esc(l.ko.replace(/\s*\(24시간\)/, '')) + '</b>' + badge +
+          '<div class="em-row-n">' + esc(l.number) + '</div>' +
+          '<div class="em-row-d">' + esc(l.note) + '</div></div>' +
+          '<button class="em-dial" data-act="call" data-tel="' + esc(l.number) + '" aria-label="' + esc(l.ko) + ' 전화">전화</button></div>';
+      }).join('') + '</div>' +
+      (consulate ? '<div class="grid2 em-acts">' +
+        '<button class="btn sm" data-act="show-zh" data-id="consulate">영사관 주소 크게 보기</button>' +
+        '<button class="btn sm" data-act="open-taxi" data-id="consulate">영사관까지 택시</button></div>' : '') +
+
+      // ④ 긴급 병원
+      '<h2 class="em-h" id="hospitals"><span class="em-step">3</span>긴급 병원 ' + HOSPITAL_PLACES.length + '곳 · 외국어 진료</h2>' +
+      '<div class="em-list">' + HOSPITAL_PLACES.map(function (p) {
+        var h24 = (p.deps || []).some(function (d) { return /24시간/.test(d); });
+        return '<div class="em-hos">' +
+          '<div class="em-hos-t"><b>' + esc(p.ko) + '</b>' +
+          (h24 ? '<span class="em-badge">24시간 응급</span>' : '') +
+          '<span class="em-lang">' + esc(p.langs || '') + '</span></div>' +
+          '<div class="em-row-d">' + esc(p.addrKo || '') + '</div>' +
+          '<div class="em-hos-a">' +
+          (p.phone ? '<button class="btn primary sm" data-act="call" data-tel="' + esc(p.phone) + '">전화</button>' : '') +
+          '<button class="btn sm" data-act="open-taxi" data-id="' + p.id + '">택시</button>' +
+          '<button class="btn sm" data-act="show-zh" data-id="' + p.id + '">주소 보여주기</button>' +
+          '</div></div>';
       }).join('') + '</div>' +
 
-      '<button class="btn small wide" data-act="scroll" data-target="hospitals">한국어 되는 긴급 병원 7곳 보기 ↓</button>' +
-
-      '<h2 class="grouptitle">영사 도움</h2>' +      E.support.map(function (l) {
-        return '<button class="tel ink wide" data-act="call" data-tel="' + esc(l.number) + '">' +
-          '<span class="k">' + esc(l.ko) + '</span><span class="n small-n">' + esc(l.number) + '</span>' +
-          '<span class="d">' + esc(l.note) + '</span></button>';
-      }).join('') +
-      placeCard(byId('consulate')) +
-
-      '<h2 class="grouptitle">이럴 땐 이렇게</h2>' +
+      // ⑤ 상황별
+      '<h2 class="em-h"><span class="em-step">4</span>이럴 땐 이렇게</h2>' +
       E.guides.map(function (g) {
         return '<details class="card guide"><summary>' + esc(g.title) + '</summary><div class="body"><ol>' +
-          g.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div></details>';
-      }).join('') +
-
-      '<h2 class="grouptitle" id="hospitals">긴급 병원 7곳</h2>' +
-      '<article class="card"><div class="small">한국어·영어 응대가 되는 곳 위주로 골랐어요. ☎ 버튼으로 바로 걸 수 있어요.</div></article>' +
-      HOSPITAL_PLACES.map(placeCard).join('');
+          g.steps.map(function (st) { return '<li>' + esc(st) + '</li>'; }).join('') + '</ol></div></details>';
+      }).join('');
   }
 
   /* ── 회화 ───────────────────────────────────── */
@@ -499,13 +539,14 @@
       }).join('') + '</div>' +
       list.map(function (p) {
         return '<article class="card phrase">' + pair(p.ko, p.zh) +
+          (p.kr ? '<div class="kr">🔊 ' + esc(p.kr) + '</div>' : '') +
           '<div class="py">' + esc(p.py) + '</div>' +
           '<div class="grid2" style="margin-top:10px">' +
-          '<button class="btn primary sm" data-act="show-phrase" data-ko="' + esc(p.ko) + '" data-zh="' + esc(p.zh) + '">크게 보여 주기</button>' +
+          '<button class="btn primary sm" data-act="show-phrase" data-ko="' + esc(p.ko) + '" data-zh="' + esc(p.zh) + '" data-kr="' + esc(p.kr || '') + '">크게 보여 주기</button>' +
           '<button class="btn sm" data-act="copy" data-copy="' + esc(p.zh) + '">중국어 복사</button>' +
           '</div></article>';
       }).join('') +
-      '<article class="card"><div class="tiny">발음은 병음 표기예요. 숫자·금액은 계산기 화면이나 손가락으로 함께 보여 주면 가장 확실해요.</div></article>';
+      '<article class="card"><div class="tiny">🔊 파란 글씨는 한국어로 적은 발음이에요. 그대로 또박또박 읽으면 대부분 알아들어요. 그 아래는 병음(성조 표기)이에요. 숫자·금액은 계산기 화면이나 손가락으로 함께 보여 주면 가장 확실해요.</div></article>';
   }
 
   /* ── 교통 ───────────────────────────────────── */
@@ -637,220 +678,417 @@
 
   /* ══ 도보 안내 · 택시 모드 ══════════════════════ */
   var T = {
-    mode: 'walk', place: null, origin: null, route: null, pos: null, acc: null, heading: null,
+    mode: 'walk', place: null, from: null, route: null, pos: null, acc: null, heading: null,
     watchId: null, view: 'route', state: 'ready', started: false, err: '', note: '',
-    lastReroute: 0, lastReroutePos: null, rerouting: false,
-    warnAt: {}, hist: [], wakeLock: null, audio: null, originId: '__me', slowTimer: null, warnTimer: null
+    lastReroute: 0, lastReroutePos: null, rerouting: false, tooFar: false,
+    warnAt: {}, hist: [], wakeLock: null, audio: null, slowTimer: null, warnTimer: null,
+    map: null, mapKind: '', field: null, q: '', res: { local: [], online: [], loading: false }, searchSeq: 0,
+    picking: null, routeSeq: 0, drawnRouteAt: 0, steps: false
   };
+  var NAV = window.SHNav || null;
+  var SH_CENTER = { lat: 31.2304, lng: 121.4737 };
 
-  function osrmUrl(mode, from, to) {
-    var prof = mode === 'taxi' ? 'routed-car' : 'routed-foot';
-    var kind = mode === 'taxi' ? 'driving' : 'foot';
-    return 'https://routing.openstreetmap.de/' + prof + '/route/v1/' + kind + '/' +
-      from.lng.toFixed(6) + ',' + from.lat.toFixed(6) + ';' +
-      to.lng.toFixed(6) + ',' + to.lat.toFixed(6) +
-      '?overview=full&geometries=polyline&steps=true&alternatives=false';
-  }
   function trackPoint(p) { return p.wgs ? p.wgs : ptWGS(p); }
+  // 외부 검색 결과·지도에서 고른 점을 앱의 장소 모양으로
+  function extPlace(r, label) {
+    return {
+      id: 'ext-' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5), ko: r.name || label || '고른 위치', zh: r.name || '',
+      addrZh: r.sub || '', addrKo: r.sub || '', lat: r.lat, lng: r.lng, wgs: { lat: r.lat, lng: r.lng }, ext: true
+    };
+  }
 
   function openTrack(mode, placeId) {
     T.mode = mode;
-    T.place = placeId ? byId(placeId) : null;
-    T.route = null; T.pos = null; T.err = ''; T.started = false; T.state = 'ready';
-    T.hist = []; T.warnAt = {}; T.lastReroute = 0; T.lastReroutePos = null; T.view = 'route';
-    if (mode === 'taxi' && !T.originId) T.originId = '__me';
+    var p = placeId ? byId(placeId) : null;
+    T.place = (p && (p.lat || p.wgs)) ? p : null;
+    T.from = null;
+    T.route = null; T.pos = null; T.err = ''; T.started = false; T.state = 'ready'; T.tooFar = false;
+    T.hist = []; T.warnAt = {}; T.lastReroute = 0; T.lastReroutePos = null; T.view = 'route'; T.field = null; T.picking = null;
     renderScreen();
     document.body.classList.add('locked');
+    if (p && !T.place) {
+      // 좌표가 없는 곳(직접 적은 숙소 등)은 이름으로 찾아서 도착지로 넣어요
+      resolveByName(p, function (pl) { T.place = pl; preview(); });
+    } else if (T.place) {
+      preview();
+    } else {
+      openField('to');
+    }
   }
   function closeTrack() {
     stopWatch(); releaseLock();
     clearTimeout(T.slowTimer);
+    if (T.map) { try { T.map.destroy(); } catch (e) { } T.map = null; }
     var s = $('#screen');
     s.hidden = true; s.innerHTML = '';
-    T.started = false; T.route = null;
+    T.started = false; T.route = null; T.field = null;
     document.body.classList.remove('locked');
   }
 
+  /* 화면 뼈대: 위(출발·도착 입력) · 가운데(지도) · 아래(안내 패널) — 카카오맵 길찾기처럼 */
   function renderScreen() {
     var s = $('#screen');
     s.hidden = false;
-    var title = (T.mode === 'taxi' ? '택시 모드' : '도보 안내') + (T.place ? ' · ' + T.place.ko : '');
-    var act = T.mode === 'taxi'
-      ? '<button class="s-act" data-act="didi">디디 호출</button>'
-      : '<button class="s-act" data-act="apple-walk">애플 지도</button>';
+    if (T.map) { try { T.map.destroy(); } catch (e) { } T.map = null; }
     s.innerHTML =
       '<div class="s-top">' +
       '<button class="back" data-act="close-screen" aria-label="뒤로">‹</button>' +
-      '<div class="s-title">' + esc(title) + '</div><div class="grow"></div>' + act +
+      '<div class="rt-modes">' +
+      '<button class="rt-mode' + (T.mode === 'walk' ? ' on' : '') + '" data-act="rt-mode" data-mode="walk">🚶 도보</button>' +
+      '<button class="rt-mode' + (T.mode === 'taxi' ? ' on' : '') + '" data-act="rt-mode" data-mode="taxi">🚕 택시</button>' +
+      '</div><div class="grow"></div>' +
+      '<button class="s-act" data-act="' + (T.mode === 'taxi' ? 'didi' : 'apple-walk') + '">' + (T.mode === 'taxi' ? '디디' : '애플 지도') + '</button>' +
       '</div>' +
+      '<div class="rt-fields" id="rtFields">' + fieldsHTML() + '</div>' +
       '<div class="warn" id="warn" hidden></div>' +
-      '<div class="mapwrap"><canvas id="cv"></canvas>' +
-      '<div class="mapbadge"><span id="mapnote">' + (T.route ? routeLabel() : '안내를 시작하면 경로가 그려져요') + '</span></div></div>' +
+      '<div class="mapwrap"><div id="nvmap" class="nvmap"></div><canvas id="cv" hidden></canvas>' +
+      '<div class="mapbadge"><span id="mapnote">' + mapNote() + '</span></div>' +
+      '<button class="map-me" data-act="map-me" aria-label="내 위치로">◎</button></div>' +
       '<div class="panel" id="panel">' + panelHTML() + '</div>';
-    draw();
+    initMap();
     if (T.state === 'routing') startSlowTimer();
+  }
+
+  function fieldsHTML() {
+    var fromName = T.from ? T.from.ko : '내 위치';
+    var toName = T.place ? T.place.ko : '';
+    return '<div class="rt-box">' +
+      '<button class="rt-f" data-act="rt-field" data-f="from"><i class="dot g"></i><span class="lb">출발</span>' +
+      '<b>' + esc(fromName) + '</b></button>' +
+      '<button class="rt-f" data-act="rt-field" data-f="to"><i class="dot r"></i><span class="lb">도착</span>' +
+      (toName ? '<b>' + esc(toName) + '</b>' : '<b class="ph">어디로 갈까요?</b>') + '</button>' +
+      '</div><button class="rt-swap" data-act="rt-swap" aria-label="출발·도착 바꾸기">⇅</button>';
+  }
+  function refreshFields() { var f = $('#rtFields'); if (f) f.innerHTML = fieldsHTML(); }
+
+  function mapNote() {
+    if (T.picking) return '지도를 눌러 ' + (T.picking === 'from' ? '출발지' : '도착지') + '를 고르세요';
+    if (T.route) return routeLabel();
+    if (T.state === 'routing' || T.state === 'locating') return '경로를 찾는 중…';
+    return T.place ? '경로를 준비하고 있어요' : '도착지를 고르면 경로가 그려져요';
   }
 
   function startSlowTimer() {
     clearTimeout(T.slowTimer);
     T.slowTimer = setTimeout(function () {
-      var el = $('#slowNote');
-      if (el) el.textContent = '아직 계산 중이에요. 신호가 약하면 조금 걸릴 수 있어요.';
-      else {
-        var box = $('#phase');
-        if (box) box.textContent = '아직 계산 중이에요. 신호가 약하면 조금 걸릴 수 있어요.';
-      }
+      var box = $('#phase');
+      if (box) box.textContent = '아직 계산 중이에요. 신호가 약하면 조금 걸릴 수 있어요.';
     }, 3200);
   }
 
   function routeLabel() {
     if (!T.route) return '경로를 불러오는 중';
-    return '경로 ' + fmtDist(T.route.distance) + ' · ' + fmtDur(T.route.duration);
+    return fmtDist(T.route.distance) + ' · ' + fmtDur(T.route.duration) + (T.route.source ? ' · ' + T.route.source : '');
   }
 
   function panelHTML() {
     if (T.state === 'tracking') return trackingPanel();
     return readyPanel();
   }
-  function destPicker() {
-    var opts = routable().map(function (p) {
-      return '<option value="' + p.id + '"' + (T.place && T.place.id === p.id ? ' selected' : '') + '>' + esc(p.ko) + '</option>';
-    }).join('');
-    return '<div class="field"><label for="pickDest">도착</label><select id="pickDest" data-act="pick-dest">' +
-      (T.place ? '' : '<option value="">— 목적지 고르기 —</option>') + opts + '</select></div>';
-  }
-  function originPicker() {
-    if (T.mode !== 'taxi') return '';
-    var opts = '<option value="__me"' + (T.originId === '__me' ? ' selected' : '') + '>내 위치 (지금 있는 곳)</option>' +
-      routable().map(function (p) {
-        return '<option value="' + p.id + '"' + (T.originId === p.id ? ' selected' : '') + '>' + esc(p.ko) + '</option>';
-      }).join('');
-    return '<div class="field"><label for="pickOrigin">출발</label><select id="pickOrigin" data-act="pick-origin">' + opts + '</select></div>';
-  }
 
+  /* 안내 시작 전: 경로 요약(카카오맵처럼 시간 크게) + 시작 버튼 + 상세 경로 */
   function readyPanel() {
-    var p = T.place;
-    var head = p
-      ? '<div class="destb">' + pair(p.ko, p.zh) + (p.addrKo ? '<div class="small">' + esc(p.addrKo) + '</div>' : '') +
-        (p.addrZh ? '<div class="zh-sub">' + esc(p.addrZh) + '</div>' : '') + '</div>'
-      : '<div class="small" style="margin-bottom:10px">목적지를 고르면 바로 안내를 시작할 수 있어요.</div>';
-
-    var body;
-    if (T.mode === 'taxi') {
-      body = originPicker() + destPicker() +
-        '<div class="grid2 mb8">' +
-        '<button class="btn primary" data-act="start-taxi">경로 확인</button>' +
-        '<button class="btn" data-act="didi">디디로 호출</button></div>' +
-        '<div class="grid3">' +
-        '<button class="btn tiny" data-act="copy-dest">주소 복사</button>' +
-        '<button class="btn tiny" data-act="apple-drive">애플 길안내</button>' +
-        '<button class="btn tiny" data-act="amap-walk">고덕 길안내</button></div>';
-    } else {
-      body = destPicker() +
-        '<button class="btn primary wide mb8" data-act="start-walk"' + (p ? '' : ' disabled') + '>지금 위치에서 도보 안내 시작</button>' +
-        '<div class="grid2">' +
-        '<button class="btn sm" data-act="apple-walk">애플 지도 걷기</button>' +
-        '<button class="btn sm" data-act="amap-walk">고덕 도보</button></div>';
-    }
-
-    var phase = '';
-    if (T.state === 'locating') phase = '<div class="phase" id="phase">현재 위치를 확인하는 중이에요…</div>';
-    if (T.state === 'routing') phase = '<div class="phase" id="phase">경로를 계산하는 중이에요…</div>';
     var err = T.err ? '<div class="errbox">' + esc(T.err) + '</div>' : '';
-    var limit = T.mode === 'taxi'
-      ? '도로 사정을 모두 반영하진 못해요. 실제 경로와 다를 수 있고, 유료도로 회피나 공사 같은 사정은 판단하지 못합니다.'
-      : 'iOS 웹에서는 화면이 꺼지면 위치 추적이 멈추고 음성 안내는 없어요. 화면을 켜 두고 보세요.';
-    return '<article class="card panelcard">' + head + body + '</article>' + err + phase +
-      '<div class="tiny" style="margin-top:10px">' + limit + '</div>';
+    if (!T.place) {
+      var quick = ['bund', 'yuyuan', 'nanjing', 'xintiandi', 'hongqiao-airport', 'pudong-airport']
+        .map(byId).filter(function (p) { return p && (p.lat || p.wgs); });
+      return err + '<article class="card panelcard"><b>어디로 갈까요?</b>' +
+        '<div class="small">위 ‘도착’ 칸을 눌러 한국어로 검색하거나, 지도를 길게 보다가 ‘지도에서 고르기’로 찍을 수 있어요.</div>' +
+        '<div class="rt-quick">' + quick.map(function (p) {
+          return '<button class="chip" data-act="rt-quick" data-id="' + p.id + '">' + esc(p.ko) + '</button>';
+        }).join('') + '</div></article>';
+    }
+    if (T.state === 'locating' || T.state === 'routing') {
+      return err + '<article class="card panelcard"><div class="phase" id="phase">' +
+        (T.state === 'locating' ? '현재 위치를 확인하는 중이에요…' : '경로를 계산하는 중이에요…') + '</div></article>';
+    }
+    if (T.tooFar) {
+      return err + '<article class="card panelcard"><b>걸어서 가기엔 너무 멀어요</b>' +
+        '<div class="small">' + esc(T.note || '') + '</div>' +
+        '<div class="grid2" style="margin-top:10px">' +
+        '<button class="btn primary sm" data-act="rt-mode" data-mode="taxi">택시로 보기</button>' +
+        '<button class="btn sm" data-act="apple-walk">애플 지도 앱</button></div></article>';
+    }
+    if (!T.route) {
+      return err + '<article class="card panelcard"><div class="grid2">' +
+        '<button class="btn primary sm" data-act="rt-retry">경로 다시 찾기</button>' +
+        '<button class="btn sm" data-act="apple-walk">애플 지도 앱</button></div></article>';
+    }
+    var r = T.route, taxi = T.mode === 'taxi';
+    var arrive = clockText(new Date(Date.now() + r.duration * 1000));
+    var fare = taxi ? taxiFare(r.distance) : '';
+    var walkFar = !taxi && r.distance > 3000
+      ? '<div class="notebox" style="margin:10px 0 0">걷기엔 조금 먼 거리예요. <button class="linkbtn" data-act="rt-mode" data-mode="taxi">택시로 보기 ›</button></div>' : '';
+    var ferry = (r.steps || []).some(function (s) { return s.mode === 'ferry' || s.maneuver && s.maneuver.type === 'ferry'; })
+      ? '<div class="notebox" style="margin:10px 0 0">⛴ 경로에 황푸강 페리(轮渡)가 있어요. 페리 요금 2위안, 교통카드·현금.</div>' : '';
+    var fromMe = !T.from;
+    return err + '<article class="card panelcard rt-sum">' +
+      '<div class="rt-big"><b>' + fmtDur(r.duration) + '</b><span>' + fmtDist(r.distance) + ' · ' + arrive + ' 도착' + (fare ? ' · ' + fare : '') + '</span></div>' +
+      '<div class="tiny">' + esc(r.source || '') + (fromMe ? ' · 지금 내 위치에서' : ' · ' + esc(T.from.ko) + '에서') + '</div>' +
+      walkFar + ferry +
+      '<button class="btn primary wide" style="margin-top:12px" data-act="rt-start">' +
+      (taxi ? '택시 탑승 · 실시간 경로 확인 시작' : (fromMe ? '도보 안내 시작' : '내 위치에서 도보 안내 시작')) + '</button>' +
+      '<div class="grid3" style="margin-top:8px">' +
+      '<button class="btn tiny" data-act="rt-steps">' + (T.steps ? '상세 경로 접기' : '상세 경로') + '</button>' +
+      '<button class="btn tiny" data-act="' + (taxi ? 'apple-drive' : 'apple-walk') + '">애플 지도 앱</button>' +
+      '<button class="btn tiny" data-act="' + (taxi ? 'didi' : 'amap-walk') + '">' + (taxi ? '디디 호출' : '고덕지도') + '</button></div>' +
+      (T.steps ? stepsHTML() : '') +
+      '</article>' +
+      '<div class="tiny" style="margin-top:10px">' + (taxi
+        ? '요금은 상하이 택시 요금표로 계산한 예상값이에요. 실제 요금은 길·신호에 따라 달라요.'
+        : '경로는 ' + esc(r.source || '지도 데이터') + ' 기준이에요. 공사·임시 통제는 반영이 늦을 수 있어요. 화면을 켜 두면 계속 안내해요.') + '</div>';
+  }
+
+  function taxiFare(m) {
+    var km = m / 1000, night = new Date().getHours() >= 23 || new Date().getHours() < 5;
+    var base = night ? 18 : 14, per = night ? 3.1 : 2.5, far = night ? 4.7 : 3.6;
+    var fare = km <= 3 ? base : km <= 15 ? base + (km - 3) * per : base + 12 * per + (km - 15) * far;
+    return '약 ' + Math.round(fare) + '위안';
+  }
+
+  function stepText(s) {
+    if (s.text) {
+      var t = s.text, ar = '↑';
+      if (/좌회전|왼쪽|left/i.test(t)) ar = '↰'; else if (/우회전|오른쪽|right/i.test(t)) ar = '↱';
+      else if (/유턴|u-turn/i.test(t)) ar = '⤸'; else if (/도착|arrive|목적지/i.test(t)) ar = '⚑';
+      return { ar: ar, ko: t };
+    }
+    var m = maneuverText(s.maneuver);
+    var name = s.name ? ' · ' + s.name : '';
+    if (s.maneuver && s.maneuver.type === 'depart') return { ar: '↑', ko: '출발' + (s.name ? ' · ' + s.name + ' 쪽으로' : '') };
+    return { ar: m.ar, ko: m.ko + name };
+  }
+  function stepsHTML() {
+    var st = (T.route && T.route.steps) || [];
+    if (!st.length) return '';
+    return '<ol class="rt-steps">' + st.map(function (s) {
+      var t = stepText(s);
+      return '<li><span class="ar">' + t.ar + '</span><span class="tx">' + esc(t.ko) + '</span>' +
+        (s.distance > 1 ? '<span class="ds">' + fmtDist(s.distance) + '</span>' : '') + '</li>';
+    }).join('') + '</ol>';
   }
 
   function trackingPanel() {
     var taxi = T.mode === 'taxi';
-    var far = '';
-    if (!taxi && T.route) {
-      var from = T.route.from, dest = trackPoint(T.place);
-      var straight = from ? haversine(from, dest) : 0;
-      if (straight > 2500) {
-        far = '<div class="notebox" style="margin-bottom:10px">걸어서 가기에는 먼 거리예요(직선 ' + fmtDist(straight) + '). 택시 모드도 함께 보세요.' +
-          '<button class="btn tiny" style="margin-top:8px" data-act="open-taxi" data-id="' + esc(T.place ? T.place.id : '') + '">택시 모드로 바꾸기</button></div>';
-      }
-    }
-    return far +
-      '<div class="turn"><div class="arrow" id="turnArrow">↑</div><div class="txt">' +
+    return '<div class="turn"><div class="arrow" id="turnArrow">↑</div><div class="txt">' +
       '<b id="turnText">경로를 따라가세요</b><span id="turnSub">' + (taxi ? '지금 가는 길이 맞는지 계속 볼게요' : '안내를 준비하고 있어요') + '</span></div>' +
-      '<button class="mini" data-act="toggle-view">' + (T.view === 'me' ? '전체' : '확대') + '</button></div>' +
+      '<button class="mini" data-act="toggle-view">' + (T.view === 'me' ? '전체' : '내 위치') + '</button></div>' +
       '<div class="metrics">' +
       '<div class="metric"><div class="k">' + (taxi ? '목적지까지' : '남은 거리') + '</div><div class="v" id="mRem">-</div></div>' +
       '<div class="metric"><div class="k">' + (taxi ? '도착 예정' : '예상 시간') + '</div><div class="v" id="mEta">-</div></div>' +
       '</div>' +
       '<div class="bar"><i id="barFill"></i></div>' +
       '<div class="row spread"><span class="small" id="mProg">진행 0%</span><span class="small" id="mDev">경로에서 -</span></div>' +
-      '<div class="grid2" style="margin-top:12px">' +
-      '<button class="btn sm" data-act="copy-dest">목적지 주소 복사</button>' +
-      (taxi ? '<button class="btn sm" data-act="didi">디디로 호출</button>'
-        : '<button class="btn sm" data-act="apple-walk">애플 지도로 계속</button>') +
+      '<div class="grid3" style="margin-top:12px">' +
+      '<button class="btn tiny" data-act="rt-steps">' + (T.steps ? '상세 접기' : '상세 경로') + '</button>' +
+      '<button class="btn tiny" data-act="copy-dest">주소 복사</button>' +
+      (taxi ? '<button class="btn tiny" data-act="didi">디디</button>' : '<button class="btn tiny" data-act="apple-walk">애플 지도</button>') +
       '</div>' +
+      (T.steps ? stepsHTML() : '') +
+      '<button class="btn wide sm" style="margin-top:10px" data-act="rt-stop">안내 끝내기</button>' +
       '<div class="tiny" style="margin-top:10px">' +
       (taxi
         ? '차가 경로에서 80m 넘게 벗어나면 새 위치에서 경로를 다시 잡아요. 계속 멀어지면 소리로 알려 드려요. 우회로가 정당한지(유료도로 회피·공사 등)는 판단하지 못합니다.'
-        : '화면이 꺼지면 iOS 웹은 위치 추적을 멈춰요. 실제 안내는 애플 지도·고덕지도로 이어가는 게 가장 정확해요.') +
-      ' 길 안내 데이터(OSM) 사정에 따라 실제보다 길게 나올 수 있어요.' +
+        : '경로에서 60m 넘게 벗어나면 지금 위치에서 경로를 다시 찾아요. iOS 웹은 화면이 꺼지면 위치 추적을 멈추니 화면을 켜 두세요.') +
       '</div>';
   }
 
   function refreshPanel() {
     var p = $('#panel'); if (!p) return;
     p.innerHTML = panelHTML();
+    var n = $('#mapnote'); if (n) n.textContent = mapNote();
     if (T.state === 'tracking') updateMetrics();
     draw();
   }
 
-  function startWalk() {
-    if (!T.place) { toast('먼저 목적지를 골라 주세요.'); return; }
-    if (!navigator.geolocation) { T.err = '이 브라우저에서는 위치를 쓸 수 없어요. 아래 지도 버튼을 사용해 주세요.'; refreshPanel(); return; }
-    T.err = ''; T.state = 'locating'; refreshPanel();
-    unlockAudio(); requestLock();
+  /* ── 지도 준비 ── */
+  function initMap() {
+    var el = $('#nvmap');
+    if (!el) return;
+    if (!NAV) { useCanvas(); return; }
+    NAV.create(el, { onTap: onMapTap }).then(function (m) {
+      if (!m || !$('#nvmap')) { useCanvas(); return; }
+      T.map = m; T.mapKind = m.kind; T.drawnRouteAt = 0;
+      setTimeout(function () { if (T.map) T.map.invalidate(); draw(true); }, 60);
+    });
+  }
+  function useCanvas() {
+    var el = $('#nvmap'); if (el) el.hidden = true;
+    var cv = $('#cv'); if (cv) cv.hidden = false;
+    T.map = null; draw();
+  }
+
+  function onMapTap(pt) {
+    if (!T.picking) return;
+    var target = T.picking;
+    T.picking = null;
+    var pl = extPlace({ lat: pt.lat, lng: pt.lng, name: '지도에서 고른 위치' });
+    setEndpoint(target, pl);
+    if (NAV) NAV.reverse(pt).then(function (name) {
+      if (!name) return;
+      pl.ko = name + ' 부근'; pl.zh = name;
+      refreshFields();
+    });
+  }
+
+  /* ── 출발 · 도착 검색 (카카오맵처럼 칸을 누르면 검색 화면) ── */
+  function openField(f) {
+    T.field = f; T.q = ''; T.res = { local: [], online: [], loading: false };
+    var old = $('#rtSearch'); if (old) old.parentNode.removeChild(old);
+    var box = document.createElement('div');
+    box.className = 'rt-search'; box.id = 'rtSearch';
+    box.innerHTML = '<div class="rt-s-top"><button class="back" data-act="rt-field-close" aria-label="닫기">‹</button>' +
+      '<input id="rtq" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="' +
+      (f === 'from' ? '출발지 검색 (한국어 OK)' : '도착지 검색 (한국어 OK)') + '"></div>' +
+      '<div class="rt-s-list" id="rtList">' + searchListHTML() + '</div>';
+    $('#screen').appendChild(box);
+    setTimeout(function () { var i = $('#rtq'); if (i) i.focus(); }, 50);
+  }
+  function closeField() {
+    T.field = null;
+    var el = $('#rtSearch'); if (el) el.parentNode.removeChild(el);
+  }
+  function searchListHTML() {
+    var f = T.field, q = (T.q || '').trim(), out = '';
+    if (!q) {
+      out += '<div class="rt-s-sec">바로 넣기</div>';
+      out += '<button class="rt-s-row" data-act="rt-pick-me"><span class="ic">📍</span><span><b>내 위치</b><small>지금 있는 곳 (GPS)</small></span></button>';
+      out += '<button class="rt-s-row" data-act="rt-pick-hotel"><span class="ic">🏨</span><span><b>내 숙소</b><small>' +
+        esc(hotel() ? (hotel().name || '등록한 숙소') : '아직 등록 안 함 · 눌러서 등록') + '</small></span></button>';
+      out += '<button class="rt-s-row" data-act="rt-pick-map"><span class="ic">🗺</span><span><b>지도에서 고르기</b><small>지도를 눌러 위치 찍기</small></span></button>';
+      out += '<div class="rt-s-sec">많이 가는 곳</div>';
+      routable().slice(0, 12).forEach(function (p) {
+        out += '<button class="rt-s-row" data-act="rt-pick" data-id="' + p.id + '"><span class="ic">⭐</span><span><b>' + esc(p.ko) + '</b><small>' + esc(p.zh || '') + '</small></span></button>';
+      });
+      return out;
+    }
+    var local = T.res.local || [], online = T.res.online || [];
+    if (local.length) {
+      out += '<div class="rt-s-sec">앱에 저장된 곳</div>';
+      local.forEach(function (p) {
+        out += '<button class="rt-s-row" data-act="rt-pick" data-id="' + p.id + '"><span class="ic">⭐</span><span><b>' + esc(p.ko) + '</b><small>' + esc(p.zh || p.addrKo || '') + '</small></span></button>';
+      });
+    }
+    out += '<div class="rt-s-sec">지도에서 찾은 곳' + (T.res.loading ? ' · 찾는 중…' : '') + '</div>';
+    if (!T.res.loading && !online.length) out += '<div class="rt-s-empty">찾지 못했어요. 중국어 이름이나 다른 말로 찾아보세요.</div>';
+    online.forEach(function (r, k) {
+      out += '<button class="rt-s-row" data-act="rt-pick-ext" data-k="' + k + '"><span class="ic">📌</span><span><b>' + esc(r.name) + '</b><small>' +
+        esc([r.sub, r.dist != null ? fmtDist(r.dist) : ''].filter(Boolean).join(' · ')) + '</small></span></button>';
+    });
+    var vs = NAV ? NAV.variants(q) : [];
+    if (vs.length > 1) out += '<div class="rt-s-empty">검색어: ' + esc(vs.slice(0, 3).join(' / ')) + '</div>';
+    return out;
+  }
+  var searchTimer = null;
+  function onSearchInput(v) {
+    T.q = v;
+    var q = v.trim();
+    T.res.local = q ? (searchAll(q) || []).filter(function (p) { return p.lat || p.wgs; }).slice(0, 8) : [];
+    T.res.online = [];
+    T.res.loading = !!q && !!NAV;
+    var list = $('#rtList'); if (list) list.innerHTML = searchListHTML();
+    clearTimeout(searchTimer);
+    if (!q || !NAV) return;
+    var seq = ++T.searchSeq;
+    searchTimer = setTimeout(function () {
+      NAV.search(q, T.pos || SH_CENTER).then(function (res) {
+        if (seq !== T.searchSeq) return;
+        T.res.online = res; T.res.loading = false;
+        var l = $('#rtList'); if (l) l.innerHTML = searchListHTML();
+      }).catch(function () {
+        if (seq !== T.searchSeq) return;
+        T.res.loading = false;
+        var l = $('#rtList'); if (l) l.innerHTML = searchListHTML();
+      });
+    }, 380);
+  }
+
+  function setEndpoint(f, pl) {
+    if (f === 'from') T.from = pl; else T.place = pl;
+    closeField();
+    T.route = null; T.started = false; T.state = 'ready'; T.err = ''; T.tooFar = false;
+    stopWatch();
+    refreshFields();
+    preview();
+  }
+
+  // 좌표가 없는 장소(숙소를 글자로만 저장한 경우): 이름·주소로 지도에서 찾아요
+  function resolveByName(p, done) {
+    if (!NAV) { toast('이 장소는 위치가 없어 길을 찾을 수 없어요.'); return; }
+    T.state = 'routing'; refreshPanel();
+    NAV.search(p.addrZh || p.zh || p.ko, SH_CENTER).then(function (res) {
+      if (!res.length) { T.state = 'ready'; T.err = '‘' + p.ko + '’ 위치를 지도에서 찾지 못했어요. 숙소 정보에 중국어 주소를 넣어 주세요.'; refreshPanel(); return; }
+      var pl = extPlace(res[0]); pl.ko = p.ko; pl.zh = p.zh || pl.zh; pl.addrZh = p.addrZh || pl.addrZh;
+      done(pl);
+      refreshFields();
+    }).catch(function () { T.state = 'ready'; T.err = '숙소 위치를 찾지 못했어요.'; refreshPanel(); });
+  }
+
+  /* ── 경로 미리보기 · 안내 ── */
+  function getHere(ok, fail) {
+    if (!navigator.geolocation) { fail({ code: 0 }); return; }
     navigator.geolocation.getCurrentPosition(function (pos) {
       T.pos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       T.acc = pos.coords.accuracy;
-      T.origin = T.pos;
-      fetchRoute(T.pos, trackPoint(T.place), {});
-      startWatch();
-    }, function (e) {
-      T.state = 'ready'; T.err = geoMessage(e); refreshPanel();
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+      ok(T.pos);
+    }, fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
   }
 
-  function startTaxi() {
-    if (!T.place) { toast('먼저 목적지를 골라 주세요.'); return; }
+  function preview() {
+    if (!T.place) { refreshPanel(); return; }
+    T.err = ''; T.tooFar = false;
+    if (T.from) { fetchRoute(trackPoint(T.from), trackPoint(T.place), {}); return; }
+    T.state = 'locating'; refreshPanel();
+    getHere(function (here) {
+      if (haversine(here, SH_CENTER) > 120000) {
+        // 상하이 밖(예: 한국)에서 열었을 때: 내 위치 대신 출발지를 고르게 해요
+        T.state = 'ready';
+        T.err = '지금 위치가 상하이가 아니에요. 위 ‘출발’ 칸에서 출발지를 골라 미리 볼 수 있어요.';
+        draw(); refreshPanel();
+        return;
+      }
+      fetchRoute(here, trackPoint(T.place), {});
+    }, function (e) {
+      T.state = 'ready'; T.err = geoMessage(e) + ' 또는 위 ‘출발’ 칸에서 출발지를 고르세요.'; refreshPanel();
+    });
+  }
+
+  function startGuide() {
+    if (!T.place) { openField('to'); return; }
     unlockAudio(); requestLock();
-    if (T.originId === '__me') {
-      if (!navigator.geolocation) { T.err = '이 브라우저에서는 위치를 쓸 수 없어요.'; refreshPanel(); return; }
-      T.state = 'locating'; T.err = ''; refreshPanel();
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        T.pos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        T.acc = pos.coords.accuracy;
-        fetchRoute(T.pos, trackPoint(T.place), {});
-        startWatch();
-      }, function (e) {
-        T.state = 'ready'; T.err = geoMessage(e); refreshPanel();
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-    } else {
-      var from = byId(T.originId);
-      if (!from) { toast('출발지를 골라 주세요.'); return; }
-      T.origin = trackPoint(from);
-      T.pos = T.origin;          // 출발지에서 시작하는 것으로 보고 바로 남은 거리·도착 시각을 계산
-      T.acc = null;
-      fetchRoute(T.origin, trackPoint(T.place), {});
-      startWatch();
+    if (T.mode === 'walk' && T.from) {
+      // 도보 안내는 지금 내 위치에서 시작해요
+      T.from = null; refreshFields();
     }
+    if (T.from) {
+      // 택시: 고른 출발지 경로 그대로, 차가 움직이면 GPS로 따라가요
+      T.pos = trackPoint(T.from); T.acc = null;
+      T.state = 'tracking'; T.started = true; T.view = 'route';
+      refreshPanel(); startWatch();
+      return;
+    }
+    T.state = 'locating'; refreshPanel();
+    getHere(function (here) {
+      if (haversine(here, SH_CENTER) > 120000) {
+        T.state = 'ready'; T.err = '지금 위치가 상하이가 아니라 안내를 시작할 수 없어요. 상하이에서 다시 눌러 주세요.'; refreshPanel(); return;
+      }
+      T.started = true; T.view = 'me';
+      fetchRoute(here, trackPoint(T.place), { track: true });
+      startWatch();
+    }, function (e) { T.state = 'ready'; T.err = geoMessage(e); refreshPanel(); });
+  }
+
+  function stopGuide() {
+    stopWatch(); releaseLock();
+    T.started = false; T.state = T.route ? 'preview' : 'ready'; T.view = 'route';
+    refreshPanel(); draw(true);
   }
 
   function geoMessage(e) {
     if (!e) return '위치를 가져오지 못했어요.';
-    if (e.code === 1) return '위치 권한이 꺼져 있어요. 사파리 주소창 왼쪽 ‘aA’ → 웹사이트 설정에서 위치를 허용하거나, 아래 지도 앱 버튼을 눌러 주세요.';
-    if (e.code === 3) return '위치 확인이 오래 걸려요. 건물 밖으로 나가 다시 시도하거나, 아래 지도 앱 버튼을 눌러 주세요.';
-    return '위치를 가져오지 못했어요. 아래 지도 앱 버튼으로 안내를 이어가세요.';
+    if (e.code === 1) return '위치 권한이 꺼져 있어요. 사파리 주소창 왼쪽 ‘aA’ → 웹사이트 설정에서 위치를 허용해 주세요.';
+    if (e.code === 3) return '위치 확인이 오래 걸려요. 건물 밖으로 나가 다시 시도해 주세요.';
+    return '위치를 가져오지 못했어요.';
   }
 
   function fetchRoute(from, to, opts) {
@@ -858,55 +1096,47 @@
     if (!navigator.onLine) {
       T.rerouting = false;
       T.err = '오프라인이라 경로를 불러올 수 없어요. 애플 지도·고덕지도 버튼은 그대로 쓸 수 있어요.';
-      if (!T.started) { T.state = 'ready'; }
+      if (!T.started) T.state = 'ready';
       refreshPanel();
       return;
     }
-    if (!opts.silent) { T.state = 'routing'; T.err = ''; refreshPanel(); }
-    var url = osrmUrl(T.mode, from, to);
-    var ctl = null, timer = null, init = {};
-    if (window.AbortController) {
-      ctl = new AbortController();
-      init.signal = ctl.signal;
-      timer = setTimeout(function () { try { ctl.abort(); } catch (e) { } }, 12000);
-    }
-    fetch(url, init).then(function (r) { return r.json(); }).then(function (j) {
-      if (timer) clearTimeout(timer);
-      if (!j || !j.routes || !j.routes.length) throw new Error('no route');
+    if (!opts.silent) { T.state = 'routing'; T.err = ''; refreshPanel(); startSlowTimer(); }
+    var seq = ++T.routeSeq;
+    var go = NAV ? NAV.route(T.mode, from, to) : Promise.reject({ message: '길찾기 엔진을 불러오지 못했어요' });
+    go.then(function (r) {
+      if (seq !== T.routeSeq) return;
       T.rerouting = false;
-      applyRoute(j.routes[0], from);
-    }).catch(function () {
-      if (timer) clearTimeout(timer);
+      applyRoute(r, from, opts.track || T.started);
+    }).catch(function (e) {
+      if (seq !== T.routeSeq) return;
       var wasReroute = T.rerouting;
       T.rerouting = false;
       if (wasReroute) { toast('경로를 다시 잡지 못했어요. 기존 경로로 계속 볼게요.', 3200); return; }
+      if (e && e.tooFar) { T.tooFar = true; T.note = e.message; T.state = 'ready'; T.route = null; refreshPanel(); draw(true); return; }
       T.state = T.started ? 'tracking' : 'ready';
-      T.err = '경로를 불러오지 못했어요. 애플 지도·고덕지도 버튼으로 안내를 이어가세요.';
+      T.err = '경로를 불러오지 못했어요. 애플 지도 앱·고덕지도 버튼으로 이어가세요.';
       refreshPanel();
     });
   }
 
-  function applyRoute(route, from) {
-    var coords = decodePolyline(route.geometry);
+  function applyRoute(route, from, tracking) {
+    var coords = route.coords;
     if (!coords || coords.length < 2) { T.err = '경로를 읽지 못했어요.'; T.state = 'ready'; refreshPanel(); return; }
-    var steps = [];
-    var leg = route.legs && route.legs[0];
-    if (leg && leg.steps) {
-      var cum = 0;
-      leg.steps.forEach(function (s) {
-        steps.push({ start: cum, distance: s.distance, maneuver: s.maneuver || {} });
-        cum += s.distance;
-      });
-    }
+    var steps = [], cum = 0;
+    (route.steps || []).forEach(function (s) {
+      steps.push({ start: cum, distance: s.distance, maneuver: { type: s.type, modifier: s.modifier, exit: s.exit },
+                   name: s.name || '', text: s.text || '', mode: s.mode || '' });
+      cum += s.distance;
+    });
     T.route = {
-      coords: coords, distance: route.distance || 1, duration: route.duration || 0,
+      coords: coords, distance: route.distance || 1, duration: route.duration || 0, source: route.source || '',
       prep: prepRoute(coords), steps: steps, from: from, at: Date.now()
     };
-    T.started = true; T.state = 'tracking'; T.err = '';
+    T.err = '';
+    T.state = tracking ? 'tracking' : 'preview';
     refreshPanel();
-    updateMetrics();
-    var note = $('#mapnote');
-    if (note) note.textContent = routeLabel();
+    if (tracking) updateMetrics();
+    draw(true);
   }
 
   function prepRoute(coords) {
@@ -997,7 +1227,7 @@
     var ta = $('#turnArrow'), tt = $('#turnText'), ts = $('#turnSub');
     if (ta && tt) {
       if (next) {
-        var m = maneuverText(next.maneuver);
+        var m = stepText(next);
         ta.textContent = m.ar;
         tt.textContent = m.ko;
         if (ts) ts.textContent = fmtDist(nextDist) + ' 앞' + (T.mode === 'taxi' ? ' · 길이 맞는지 계속 볼게요' : '');
@@ -1157,7 +1387,37 @@
     };
   }
 
-  function draw() {
+  /* 지도에 경로·출발/도착·내 위치 그리기 (지도를 못 불러오면 아래 그림 지도로) */
+  function draw(fit) {
+    if (!T.map) { drawCanvas(); return; }
+    var m = T.map;
+    try {
+      if (T.route && T.drawnRouteAt !== T.route.at) {
+        m.setRoute(T.route.coords, T.mode === 'taxi' ? '#1f6feb' : '#0f9d58');
+        T.drawnRouteAt = T.route.at; fit = true;
+      } else if (!T.route && T.drawnRouteAt) {
+        m.setRoute(null); m.setDone(null); T.drawnRouteAt = 0;
+      }
+      if (T.route && T.pos && T.state === 'tracking') {
+        var loc = locateOnRoute(T.route, T.pos), done = [];
+        for (var i = 0; i < T.route.coords.length; i++) { if (T.route.prep.cum[i] <= loc.along) done.push(T.route.coords[i]); else break; }
+        m.setDone(done);
+      } else { m.setDone(null); }
+      var from = T.from ? trackPoint(T.from) : (T.route ? { lat: T.route.coords[0][0], lng: T.route.coords[0][1] } : null);
+      var to = T.place ? trackPoint(T.place) : null;
+      m.setEnds(from, to);
+      m.setMe(T.pos, T.heading, T.acc);
+      if (T.state === 'tracking' && T.view === 'me' && T.pos) m.center(T.pos);
+      else if (fit) {
+        var pts = [from, to];
+        if (T.route) { var c = T.route.coords, step = Math.max(1, Math.floor(c.length / 40)); for (var k = 0; k < c.length; k += step) pts.push({ lat: c[k][0], lng: c[k][1] }); }
+        var panel = $('#panel');
+        m.fit(pts.filter(Boolean), 24);
+      }
+    } catch (e) { }
+  }
+
+  function drawCanvas() {
     var cv = $('#cv'); if (!cv) return;
     var wrap = cv.parentElement;
     var w = wrap.clientWidth || 360, h = wrap.clientHeight || 260;
@@ -1339,7 +1599,7 @@
         showZh({ zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko') + ' · 이 화면을 보여 주세요' });
         break;
       case 'show-phrase':
-        showZh({ zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko') });
+        showZh({ zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko'), kr: el.getAttribute('data-kr') || '' });
         break;
       case 'apple': openUrl(isAndroid ? geoView(p) : appleView(p)); break;
       case 'amap': openUrl(amapSearch(p)); break;
@@ -1357,13 +1617,71 @@
       case 'open-walk': openTrack('walk', id || null); break;
       case 'open-taxi': openTrack('taxi', id || null); break;
       case 'close-screen': closeTrack(); break;
-      case 'start-walk': startWalk(); break;
-      case 'start-taxi': startTaxi(); break;
+      case 'start-walk': case 'start-taxi': case 'rt-start': startGuide(); break;
+      case 'rt-stop': stopGuide(); break;
+      case 'rt-retry': preview(); break;
+      case 'rt-steps': T.steps = !T.steps; refreshPanel(); break;
+      case 'rt-mode': {
+        var md = el.getAttribute('data-mode');
+        if (md && md !== T.mode) {
+          stopWatch(); T.mode = md; T.route = null; T.started = false; T.state = 'ready'; T.tooFar = false; T.err = '';
+          renderScreen();
+          if (T.place) preview();
+        }
+        break;
+      }
+      case 'rt-field': openField(el.getAttribute('data-f')); break;
+      case 'rt-field-close': closeField(); break;
+      case 'rt-swap': {
+        if (!T.place) { toast('도착지를 먼저 골라 주세요.'); break; }
+        var oldFrom = T.from, oldTo = T.place;
+        if (oldFrom) { T.from = oldTo; T.place = oldFrom; refreshFields(); T.route = null; preview(); break; }
+        getHere(function (here) {
+          T.from = oldTo; T.place = extPlace({ lat: here.lat, lng: here.lng, name: '내 위치' });
+          refreshFields(); T.route = null; preview();
+        }, function (e) { T.err = geoMessage(e); refreshPanel(); });
+        break;
+      }
+      case 'rt-pick': { var pp = byId(id); if (pp) setEndpoint(T.field || 'to', pp); break; }
+      case 'rt-pick-ext': {
+        var r = T.res.online[+el.getAttribute('data-k')];
+        if (r) {
+          var ep = extPlace(r), typed = (T.q || '').trim();
+          // 한국어로 찾은 이름과 딱 맞는 곳이면 한국어 이름도 같이 (예: 와이탄 · 外滩)
+          if (/[\uac00-\ud7a3]/.test(typed) && NAV && NAV.variants(typed)[0] === r.name) ep.ko = typed + ' · ' + r.name;
+          setEndpoint(T.field || 'to', ep);
+        }
+        break;
+      }
+      case 'rt-pick-me': {
+        var fld = T.field || 'from';
+        if (fld === 'from') { setEndpoint('from', null); break; }
+        getHere(function (here) { setEndpoint('to', extPlace({ lat: here.lat, lng: here.lng, name: '내 위치' })); },
+          function (e) { toast(geoMessage(e), 3600); });
+        break;
+      }
+      case 'rt-pick-hotel': {
+        var fh = T.field || 'to';
+        if (!hotel()) { closeField(); editHotel(); break; }
+        closeField();
+        resolveByName(hotelPlace(), function (pl) { setEndpoint(fh, pl); });
+        break;
+      }
+      case 'rt-pick-map':
+        T.picking = T.field || 'to'; closeField();
+        var mn = $('#mapnote'); if (mn) mn.textContent = mapNote();
+        toast('지도를 눌러 ' + (T.picking === 'from' ? '출발지' : '도착지') + '를 고르세요.');
+        break;
+      case 'rt-quick': { var qp = byId(id); if (qp) { T.place = qp; refreshFields(); preview(); } break; }
+      case 'map-me':
+        if (T.pos && T.map) { T.map.center(T.pos, 17); break; }
+        getHere(function (here) { draw(); if (T.map) T.map.center(here, 17); }, function (e) { toast(geoMessage(e), 3600); });
+        break;
       case 'copy-dest': if (T.place) copy(copyTextOf(T.place), '목적지 주소를 복사했어요. 붙여넣으세요.'); break;
       case 'apple-walk': if (T.place) openUrl(appleRoute(T.place, 'walking')); break;
       case 'amap-walk': if (T.place) openUrl(amapNav(T.place, T.mode === 'taxi' ? 'taxi' : 'walk')); break;
       case 'apple-drive': if (T.place) openUrl(appleRoute(T.place, 'driving')); break;
-      case 'toggle-view': T.view = T.view === 'me' ? 'route' : 'me'; renderScreen(); break;
+      case 'toggle-view': T.view = T.view === 'me' ? 'route' : 'me'; refreshPanel(); draw(true); break;
       case 'scroll': {
         var t = document.getElementById(el.getAttribute('data-target'));
         if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1411,6 +1729,7 @@
   });
 
   document.addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'rtq') { onSearchInput(e.target.value); return; }
     if (!e.target || e.target.id !== 'q') return;
     state.q = e.target.value;
     var list = $('#plist');
