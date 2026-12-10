@@ -925,7 +925,13 @@
     var t = String(text).replace(/^```(?:json)?/m, '').replace(/```\s*$/m, '');
     var a = t.indexOf('{'), b = t.lastIndexOf('}');
     if (a < 0 || b < 0) throw new Error('json');
-    return JSON.parse(t.slice(a, b + 1));
+    try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { }
+    // 답이 중간에 끊겼으면, 끝까지 온 메뉴들만 살려요
+    var cut = t.lastIndexOf('},');
+    while (cut > 0) {
+      try { return JSON.parse(t.slice(a, cut + 1) + ']}'); } catch (e2) { cut = t.lastIndexOf('},', cut - 1); }
+    }
+    var err = new Error('json'); err.body = t.slice(0, 200); throw err;
   }
   function aiFetch(url, init) {
     return Promise.race([
@@ -942,7 +948,7 @@
   function tryModels(models, call) {
     function at(i) {
       return call(models[i]).catch(function (e) {
-        if (i + 1 < models.length && e && (e.status === 404 || e.status === 400 && /model/i.test(e.body || ''))) return at(i + 1);
+        if (i + 1 < models.length && e && (e.status === 404 || e.status === 429 || e.status >= 500 || e.message === 'json' || e.message === 'empty' || e.status === 400 && /model/i.test(e.body || ''))) return at(i + 1);
         throw e;
       });
     }
@@ -953,21 +959,35 @@
     var b64 = img ? img.split(',')[1] : '';
     var userText = text ? '다음은 메뉴판에서 복사한 글자야:\n' + text : '이 메뉴판 사진의 메뉴를 모두 설명해 줘.';
     if (prov === 'gemini') {
-      return tryModels(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'], function (model) {
-        var parts = [{ text: AI_PROMPT + '\n\n' + userText }];
-        if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
-        var base = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
-        var body = JSON.stringify({ contents: [{ parts: parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } });
+      var parts = [{ text: AI_PROMPT + '\n\n' + userText }];
+      if (b64) parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } });
+      var body = JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 16384 } });
+      function readG(j) {
+        var c = j.candidates && j.candidates[0], p = c && c.content && c.content.parts;
+        if (!p) { var be = new Error('empty'); be.body = JSON.stringify(j.promptFeedback || (c && c.finishReason) || j).slice(0, 200); throw be; }
+        return aiJSON(p.map(function (x) { return x.text || ''; }).join(''));
+      }
+      function post(url) {
         // 키는 머리글로 보내고, 그게 막히면 주소에 붙여서 다시 보내요
-        return aiFetch(base, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: body })
+        return aiFetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: body })
           .catch(function (e) {
             if (e && e.status) throw e;
-            return aiFetch(base + '?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json' }, body: body });
-          }).then(function (j) {
-          var c = j.candidates && j.candidates[0], p = c && c.content && c.content.parts;
-          return aiJSON(p ? p.map(function (x) { return x.text || ''; }).join('') : '');
+            return aiFetch(url + '?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json' }, body: body });
+          }).then(readG);
+      }
+      var studio = function () {
+        return tryModels(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'], function (m) {
+          return post('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent');
         });
-      });
+      };
+      // AQ.로 시작하는 키는 구글 Vertex AI(익스프레스) 키예요 → Vertex 주소를 먼저 써요
+      var vertex = function () {
+        return tryModels(['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash-001'], function (m) {
+          return post('https://aiplatform.googleapis.com/v1/publishers/google/models/' + m + ':generateContent');
+        });
+      };
+      if (/^AQ\./.test(key)) return vertex().catch(function (e1) { return studio().catch(function () { throw e1; }); });
+      return studio();
     }
     if (prov === 'claude') {
       return tryModels(['claude-sonnet-5-5', 'claude-sonnet-4-5', 'claude-haiku-5-5'], function (model) {
@@ -1019,7 +1039,7 @@
     if (state.tab === 'menu') { render(); var r = $('#menuRes'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
   function aiRun(img, text) {
-    M.busy = true; M.err = ''; M.prog = 0.1; M.dishes = null; M.unknown = []; M.shop = '';
+    M.busy = true; M.err = ''; M.errDetail = ''; M.prog = 0.1; M.dishes = null; M.unknown = []; M.shop = '';
     M.stage = AI_NAME[aiProvider()] + '가 메뉴판을 읽고 설명을 쓰는 중이에요… (10~30초)';
     M.raw = text || '';
     render();
@@ -1031,6 +1051,7 @@
       .catch(function (e) {
         clearInterval(tick);
         M.busy = false; M.err = aiErrText(e);
+        M.errDetail = '오류 정보: ' + (e && e.status ? 'HTTP ' + e.status + ' ' : '') + ((e && e.body) || (e && e.message) || '').toString().replace(/\s+/g, ' ').slice(0, 220);
         // AI가 안 되면 앱 사전으로라도 풀어 줘요
         if (text) { var r = menuRead(menuSplit(text), false); M.dishes = r.dishes; M.unknown = r.unknown; }
         render();
@@ -1158,7 +1179,7 @@
         (M.busy ? '<div class="mprog"><div class="bar"><i id="ocrBar" style="width:' + Math.round(M.prog * 100) + '%"></i></div>' +
           '<div class="small" id="ocrText">' + esc(M.stage) + '</div></div>' : '') + '</article>';
     }
-    if (M.err) html += '<div class="errbox">' + esc(M.err) + '</div>';
+    if (M.err) html += '<div class="errbox">' + esc(M.err) + (M.errDetail ? '<div class="tiny" style="margin-top:6px;opacity:.8">' + esc(M.errDetail) + '</div>' : '') + '</div>';
     if (hasRes && (M.dishes.length || M.unknown.length)) {
       html += '<div id="menuRes"><div class="mres-head"><h2>메뉴 ' + M.dishes.length + '개' + (M.shop ? ' <small>· ' + esc(M.shop) + '</small>' : '') + '</h2>' +
         '<button class="linkbtn" data-act="menu-clear">지우기</button></div>' +
