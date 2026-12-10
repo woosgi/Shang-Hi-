@@ -979,9 +979,12 @@
             return aiFetch(url + '?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json' }, body: body });
           }).then(readG);
       }
+      // 구글이 모델 이름을 자주 바꿔서, 지금 쓸 수 있는 모델 목록을 직접 물어보고 가장 새 flash 모델을 골라요
       var studio = function () {
-        return tryModels(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'], function (m) {
-          return post('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent');
+        return geminiModels(key).then(function (list) {
+          return tryModels(list, function (m) {
+            return post('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent');
+          });
         });
       };
       // AQ.로 시작하는 키는 구글 Vertex AI(익스프레스) 키예요 → Vertex 주소를 먼저 써요
@@ -1027,12 +1030,36 @@
     }
     return Promise.reject(new Error('nokey'));
   }
+  function geminiModels(key) {
+    var fallback = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3-flash', 'gemini-2.5-flash'];
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem('sh_ai_models') || 'null'); } catch (e) { }
+    if (cached && cached.t > Date.now() - 86400000 && cached.list && cached.list.length) return Promise.resolve(cached.list.concat(fallback.filter(function (f) { return cached.list.indexOf(f) < 0; })));
+    function ver(n) { var m = /gemini-(\d+(?:\.\d+)?)/.exec(n); return m ? parseFloat(m[1]) : 0; }
+    return aiFetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=300', { headers: { 'x-goog-api-key': key } })
+      .catch(function () { return aiFetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=300&key=' + encodeURIComponent(key), {}); })
+      .then(function (j) {
+        var names = (j.models || []).filter(function (m) {
+          return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0;
+        }).map(function (m) { return String(m.name || '').replace(/^models\//, ''); }).filter(function (n) {
+          return /^gemini-/.test(n) && /flash/.test(n) && !/lite|image|tts|audio|live|embed|thinking|exp/.test(n);
+        });
+        names.sort(function (a, b) {
+          var pa = /preview/.test(a) ? 1 : 0, pb = /preview/.test(b) ? 1 : 0;
+          return pa - pb || ver(b) - ver(a) || a.length - b.length;
+        });
+        var list = names.slice(0, 4);
+        try { if (list.length) localStorage.setItem('sh_ai_models', JSON.stringify({ t: Date.now(), list: list })); } catch (e) { }
+        return list.concat(fallback.filter(function (f) { return list.indexOf(f) < 0; }));
+      }).catch(function () { return fallback; });
+  }
   function aiErrText(e) {
     var s = e && e.status;
     if (e && e.message === 'timeout') return 'AI 응답이 너무 오래 걸려요. 인터넷이 약한지 확인하고 다시 해 보세요.';
+    if (s === 404) return 'AI 모델을 찾지 못했어요. 잠시 뒤 다시 해 보세요. (앱이 자동으로 새 모델을 찾아요)';
     if (s === 401 || s === 403 || (s === 400 && /API key|api_key|invalid/i.test(e.body || ''))) return 'AI 키가 맞지 않아요. 메뉴판 화면 아래 ‘AI 키’에서 다시 넣어 주세요.';
     if (s === 429) return 'AI 사용 한도에 걸렸어요. 1분쯤 뒤에 다시 해 보세요.';
-    if (s === 402 || /credit|billing|balance/i.test((e && e.body) || '')) return 'AI 계정에 잔액이 없어요. 결제 정보를 확인하거나 무료인 Gemini 키를 써 보세요.';
+    if (s === 402 || /credit balance|insufficient/i.test((e && e.body) || '')) return 'AI 계정에 잔액이 없어요. 결제 정보를 확인하거나 무료인 Gemini 키를 써 보세요.';
     if (e && /Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) return 'AI에 연결하지 못했어요. 중국 와이파이에서는 막힐 수 있어요. 한국 로밍·eSIM 데이터로 해 보세요.';
     return 'AI가 메뉴판을 읽지 못했어요. 다시 찍거나 잠시 뒤에 해 보세요.';
   }
