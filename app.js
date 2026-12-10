@@ -628,7 +628,7 @@
    * 3) 메뉴 사전에서 찾기. 읽은 글자는 앱에 넣은 98개 메뉴 사전 + 재료·조리법 단어로 풀어요. */
   var MB = window.SH_MENU || { dishes: [], ingWords: [], kindWords: [], modWords: [], samples: [], cats: [] };
   var MBsorted = MB.dishes.slice().sort(function (a, b) { return b.zh.length - a.zh.length; });
-  var M = { dishes: null, unknown: [], img: '', busy: false, prog: 0, stage: '', err: '', q: '', cat: '전체', paste: false };
+  var M = { dishes: null, unknown: [], img: '', busy: false, prog: 0, stage: '', err: '', q: '', cat: '전체', paste: false, keyOpen: false, shop: '' };
   var SPICE = [['안 매움', 's0'], ['약간 매움', 's1'], ['매움', 's2'], ['아주 매움', 's3']];
   var HANZI = /[㐀-鿿]/;
 
@@ -770,6 +770,7 @@
     return parts.join(' ');
   }
   window.__menuRead = function (l, p) { return menuRead(l, p); };
+  window.__aiApply = function (r) { aiApply(r); };
   function papagoUrl(text) { return 'https://papago.naver.com/?sk=zh-CN&tk=ko&st=' + encodeURIComponent(text); }
 
   function menuRead(lines, fromPhoto) {
@@ -851,14 +852,14 @@
     if (b) b.style.width = Math.round(M.prog * 100) + '%';
     if (t) t.textContent = M.stage;
   }
-  function shrinkImage(file) {
+  function shrinkImage(file, gray, maxSide) {
     return new Promise(function (ok, fail) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
-        var max = 1800, sc = Math.min(1, max / Math.max(img.width, img.height));
+        var max = maxSide || 1800, sc = Math.min(1, max / Math.max(img.width, img.height));
         var c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
         var x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-        try {
+        if (gray) try {
           var id = x.getImageData(0, 0, c.width, c.height), px = id.data;
           for (var q = 0; q < px.length; q += 4) {
             var v = 0.299 * px[q] + 0.587 * px[q + 1] + 0.114 * px[q + 2];
@@ -874,10 +875,175 @@
       img.src = url;
     });
   }
+  /* ── AI 메뉴판 읽기 ──
+   * 사진(또는 붙여넣은 글자)을 AI에게 보내 메뉴 전체를 한국어로 설명받아요.
+   * 키는 이 휴대폰에만 저장돼요(저장소·서버에 안 올라가요). Gemini(무료), Claude, OpenAI 키를 넣으면 자동으로 알아봐요. */
+  var AI_KEY = 'sh_ai_key';
+  function aiKey() { try { return (localStorage.getItem(AI_KEY) || '').trim(); } catch (e) { return ''; } }
+  function aiProvider(k) {
+    k = k || aiKey();
+    if (/^sk-ant-/.test(k)) return 'claude';
+    if (/^AIza/.test(k)) return 'gemini';
+    if (/^sk-/.test(k)) return 'openai';
+    return '';
+  }
+  var AI_NAME = { claude: 'Claude', gemini: 'Gemini', openai: 'ChatGPT' };
+  var AI_PROMPT =
+    '너는 중국 식당 메뉴판을 한국인 여행자에게 설명하는 전문가야. 주어진 메뉴판(사진 또는 글자)에 있는 메뉴를 빠짐없이, 메뉴판에 나온 순서대로 모두 골라 줘. ' +
+    '가게 이름·전화·주소·광고 문구는 빼. 글자가 흐리거나 잘려도 앞뒤 맥락과 중국 요리 지식으로 가장 그럴듯한 메뉴 이름을 복원해. ' +
+    '각 메뉴는 다음 키를 가진 JSON 객체로: ' +
+    '"zh"(메뉴판의 중국어 이름, 간체), "ko"(한국인이 바로 알아듣는 한국어 요리 이름, 예: "식용 개구리 마른 냄비볶음"), ' +
+    '"kr"(중국어 발음을 한글로, 예: "간궈 뉴와"), "price"(가격 숫자와 단위 그대로, 예: "¥98" 또는 "38元/份", 없으면 ""), ' +
+    '"cat"(만두/면/밥/고기/해산물/채소/국/훠궈/구이/디저트/음료/주류/세트/기타 중 하나), "spice"(맵기 0~3 숫자), ' +
+    '"ing"(주재료, 한국어로 짧게), "taste"(맛과 식감을 한국어 한 문장), ' +
+    '"tip"(먹는 법이나 주의점 한 문장: 양, 뼈, 고수·땅콩·내장 같은 호불호 재료, 몇 인분인지 등), ' +
+    '"warn"(고수·땅콩·해산물·내장·돼지고기·술 중 들어갈 가능성이 큰 것, 없으면 ""). ' +
+    '설명은 모두 쉬운 한국어로. 응답은 {"shop":"가게 종류를 한국어로 짧게(모르면 빈 문자열)","items":[...]} 형식의 JSON 하나만, 다른 말은 쓰지 마.';
+
+  function aiJSON(text) {
+    if (!text) throw new Error('empty');
+    var t = String(text).replace(/^```(?:json)?/m, '').replace(/```\s*$/m, '');
+    var a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a < 0 || b < 0) throw new Error('json');
+    return JSON.parse(t.slice(a, b + 1));
+  }
+  function aiFetch(url, init) {
+    return Promise.race([
+      fetch(url, init).then(function (r) {
+        return r.text().then(function (body) {
+          if (!r.ok) { var e = new Error('http ' + r.status); e.status = r.status; e.body = body; throw e; }
+          return JSON.parse(body);
+        });
+      }),
+      new Promise(function (_, fail) { setTimeout(function () { fail(new Error('timeout')); }, 90000); })
+    ]);
+  }
+  // 모델 이름이 바뀌어 404가 나면 다음 후보로 넘어가요
+  function tryModels(models, call) {
+    function at(i) {
+      return call(models[i]).catch(function (e) {
+        if (i + 1 < models.length && e && (e.status === 404 || e.status === 400 && /model/i.test(e.body || ''))) return at(i + 1);
+        throw e;
+      });
+    }
+    return at(0);
+  }
+  function aiAsk(img, text) {
+    var key = aiKey(), prov = aiProvider(key);
+    var b64 = img ? img.split(',')[1] : '';
+    var userText = text ? '다음은 메뉴판에서 복사한 글자야:\n' + text : '이 메뉴판 사진의 메뉴를 모두 설명해 줘.';
+    if (prov === 'gemini') {
+      return tryModels(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'], function (model) {
+        var parts = [{ text: AI_PROMPT + '\n\n' + userText }];
+        if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+        return aiFetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key), {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } })
+        }).then(function (j) {
+          var c = j.candidates && j.candidates[0], p = c && c.content && c.content.parts;
+          return aiJSON(p ? p.map(function (x) { return x.text || ''; }).join('') : '');
+        });
+      });
+    }
+    if (prov === 'claude') {
+      return tryModels(['claude-sonnet-5-5', 'claude-sonnet-4-5', 'claude-haiku-5-5'], function (model) {
+        var content = [];
+        if (b64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } });
+        content.push({ type: 'text', text: userText });
+        return aiFetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+          body: JSON.stringify({ model: model, max_tokens: 8000, system: AI_PROMPT, messages: [{ role: 'user', content: content }] })
+        }).then(function (j) { return aiJSON((j.content || []).map(function (x) { return x.text || ''; }).join('')); });
+      });
+    }
+    if (prov === 'openai') {
+      return tryModels(['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4o'], function (model) {
+        var content = [{ type: 'text', text: userText }];
+        if (img) content.push({ type: 'image_url', image_url: { url: img } });
+        return aiFetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+          body: JSON.stringify({ model: model, temperature: 0.2, response_format: { type: 'json_object' },
+            messages: [{ role: 'system', content: AI_PROMPT }, { role: 'user', content: content }] })
+        }).then(function (j) { return aiJSON(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content); });
+      });
+    }
+    return Promise.reject(new Error('nokey'));
+  }
+  function aiErrText(e) {
+    var s = e && e.status;
+    if (e && e.message === 'timeout') return 'AI 응답이 너무 오래 걸려요. 인터넷이 약한지 확인하고 다시 해 보세요.';
+    if (s === 401 || s === 403 || (s === 400 && /API key|api_key|invalid/i.test(e.body || ''))) return 'AI 키가 맞지 않아요. 메뉴판 화면 아래 ‘AI 키’에서 다시 넣어 주세요.';
+    if (s === 429) return 'AI 사용 한도에 걸렸어요. 1분쯤 뒤에 다시 해 보세요.';
+    if (s === 402 || /credit|billing|balance/i.test((e && e.body) || '')) return 'AI 계정에 잔액이 없어요. 결제 정보를 확인하거나 무료인 Gemini 키를 써 보세요.';
+    if (e && /Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) return 'AI에 연결하지 못했어요. 중국 와이파이에서는 막힐 수 있어요. 한국 로밍·eSIM 데이터로 해 보세요.';
+    return 'AI가 메뉴판을 읽지 못했어요. 다시 찍거나 잠시 뒤에 해 보세요.';
+  }
+  function aiApply(res) {
+    var items = (res && res.items) || [];
+    var dishes = [];
+    items.forEach(function (it) {
+      if (!it || !it.zh && !it.ko) return;
+      var sp = parseInt(it.spice, 10); if (isNaN(sp)) sp = menuSpice(it.zh || '');
+      var price = String(it.price || '').trim();
+      if (/^\d+(\.\d+)?$/.test(price)) price = '¥' + price;
+      dishes.push({ zh: it.zh || '', ko: it.ko || it.zh, kr: it.kr || '', spice: Math.max(0, Math.min(3, sp)), cat: it.cat || '기타',
+        price: price, ing: it.ing || '-', taste: it.taste || '-', tip: it.tip || '', warn: it.warn || '', known: true, ai: true });
+    });
+    M.dishes = dishes; M.unknown = []; M.hidden = 0; M.busy = false; M.stage = ''; M.shop = (res && res.shop) || '';
+    M.err = dishes.length ? '' : 'AI가 사진에서 메뉴를 찾지 못했어요. 메뉴판이 화면에 꽉 차게, 밝은 곳에서 다시 찍어 주세요.';
+    if (state.tab === 'menu') { render(); var r = $('#menuRes'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  }
+  function aiRun(img, text) {
+    M.busy = true; M.err = ''; M.prog = 0.1; M.dishes = null; M.unknown = []; M.shop = '';
+    M.stage = AI_NAME[aiProvider()] + '가 메뉴판을 읽고 설명을 쓰는 중이에요… (10~30초)';
+    M.raw = text || '';
+    render();
+    var t0 = Date.now(), tick = setInterval(function () {
+      M.prog = Math.min(0.92, 0.1 + (Date.now() - t0) / 30000 * 0.8); menuProgress();
+      if (!M.busy) clearInterval(tick);
+    }, 400);
+    aiAsk(img, text).then(function (res) { clearInterval(tick); aiApply(res); })
+      .catch(function (e) {
+        clearInterval(tick);
+        M.busy = false; M.err = aiErrText(e);
+        // AI가 안 되면 앱 사전으로라도 풀어 줘요
+        if (text) { var r = menuRead(menuSplit(text), false); M.dishes = r.dishes; M.unknown = r.unknown; }
+        render();
+      });
+  }
+  function aiKeyCard(open) {
+    var k = aiKey(), prov = aiProvider(k);
+    if (k && !open) {
+      return '<div class="mai-on"><span>✨ ' + AI_NAME[prov] + ' 연결됨 · AI가 읽어요</span>' +
+        '<button class="linkbtn" data-act="ai-key-open">키 바꾸기</button></div>';
+    }
+    return '<article class="card mai">' +
+      '<b>✨ AI로 메뉴판 완벽하게 읽기</b>' +
+      '<div class="small">AI 키를 한 번 넣으면, 사진만 찍어도 AI가 메뉴판 전체를 읽고 메뉴마다 한국어 이름·재료·맛·맵기·먹는 법까지 다 설명해 줘요. 흐린 글자도 요리 지식으로 맞춰 읽어요.</div>' +
+      '<div class="mai-steps"><b>무료 키 받는 법 (Google Gemini, 2분)</b><ol>' +
+      '<li><button class="linkbtn" data-act="ai-studio">aistudio.google.com/apikey</button> 를 열고 구글 계정으로 로그인해요.</li>' +
+      '<li><b>Create API key</b>(API 키 만들기)를 눌러요.</li>' +
+      '<li>나온 <b>AIza…</b>로 시작하는 키를 복사해 아래에 붙여넣어요.</li></ol>' +
+      '<div class="tiny">Claude(sk-ant-…)나 ChatGPT(sk-…) 키도 넣으면 알아서 써요. 키는 이 휴대폰에만 저장돼요. 친구 폰에도 같은 키를 넣으면 같이 쓸 수 있어요.</div></div>' +
+      '<input id="aiKeyIn" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza… 키 붙여넣기" value="' + esc(k) + '">' +
+      '<div class="grid2">' + (k ? '<button class="btn sm" data-act="ai-key-del">키 지우기</button>' : '<button class="btn sm" data-act="ai-key-close">나중에</button>') +
+      '<button class="btn primary sm" data-act="ai-key-save">저장</button></div></article>';
+  }
+
   function menuScan(file) {
     if (!file) return;
+    if (aiKey()) {
+      M.busy = true; M.err = ''; M.prog = 0.05; M.stage = '사진을 준비하는 중…'; M.dishes = null; M.unknown = []; render();
+      shrinkImage(file, false, 2000).then(function (c) {
+        M.img = c.toDataURL('image/jpeg', 0.85);
+        if (!navigator.onLine) { M.busy = false; M.err = '인터넷이 없어서 AI에게 보낼 수 없어요. 데이터를 켜고 다시 해 주세요.'; render(); return; }
+        aiRun(M.img, '');
+      }).catch(function () { M.busy = false; M.err = '사진을 열지 못했어요. 다른 사진으로 해 보세요.'; render(); });
+      return;
+    }
     M.busy = true; M.err = ''; M.prog = 0.02; M.stage = '사진을 준비하는 중…'; M.dishes = null; M.unknown = [];
-    shrinkImage(file).then(function (canvas) {
+    shrinkImage(file, true).then(function (canvas) {
       M.img = canvas.toDataURL('image/jpeg', 0.7);
       render();
       if (!navigator.onLine) throw new Error('offline');
@@ -915,7 +1081,8 @@
     return '<button class="mdish" data-act="menu-dish" data-src="' + src + '" data-i="' + i + '">' +
       '<div class="mdish-main"><b>' + esc(d.ko) + '</b><span class="mzh">' + esc(d.zh) + '</span>' +
       '<div class="mchips">' + spiceChip(d.spice) + (/^(메뉴|요리)$/.test(d.cat) ? '' : '<span class="mchip">' + esc(d.cat) + '</span>') +
-      (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + '</div></div>' +
+      (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + (d.warn ? '<span class="mchip warn">⚠ ' + esc(d.warn) + '</span>' : '') + '</div>' +
+      (d.taste && d.ai ? '<div class="mtaste">' + esc(d.taste) + '</div>' : '') + '</div>' +
       (d.price ? '<span class="mprice">' + esc(d.price) + '</span>' : '') + '<span class="arrow">›</span></button>';
   }
   function menuBookList() {
@@ -937,10 +1104,14 @@
   function viewMenu() {
     var hasRes = M.dishes !== null;
     var html = '<section class="view-head"><h1>메뉴판 번역</h1><p>찍거나 붙여넣으면 한국어 이름·재료·맛·맵기를 알려 드려요.</p></section>' +
-      '<div class="mgo">' +
-      '<button class="mgo-btn primary" data-act="menu-paste"><span class="mi">📋</span><b>복사해서 붙여넣기</b><small>추천 · 가장 정확</small></button>' +
-      '<button class="mgo-btn" data-act="menu-cam"><span class="mi">📷</span><b>메뉴판 찍기</b><small>앱이 직접 읽기 · 덜 정확</small></button>' +
-      '</div>' +
+      (aiKey()
+        ? '<div class="mgo">' +
+          '<button class="mgo-btn primary" data-act="menu-cam"><span class="mi">📷</span><b>메뉴판 찍기</b><small>AI가 전부 읽고 설명</small></button>' +
+          '<button class="mgo-btn" data-act="menu-paste"><span class="mi">📋</span><b>글자 붙여넣기</b><small>복사한 메뉴도 AI로</small></button></div>'
+        : '<div class="mgo">' +
+          '<button class="mgo-btn primary" data-act="menu-cam"><span class="mi">📷</span><b>메뉴판 찍기</b><small>AI 키 넣으면 완벽하게</small></button>' +
+          '<button class="mgo-btn" data-act="menu-paste"><span class="mi">📋</span><b>복사해서 붙여넣기</b><small>인터넷 없이 · 앱 사전</small></button></div>') +
+      ((!aiKey() && !M.keyLater) || M.keyOpen ? aiKeyCard(true) : (aiKey() ? aiKeyCard(false) : '<div class="mlinks"><button class="linkbtn" data-act="ai-key-open">✨ AI 키 넣고 완벽하게 읽기</button></div>')) +
       '<input type="file" id="menuCam" accept="image/*" capture="environment" hidden data-act="menu-file">' +
       '<input type="file" id="menuPick" accept="image/*" hidden data-act="menu-file">' +
       '<div class="mlinks"><button class="linkbtn" data-act="menu-pick">앨범에서 사진 고르기</button><span>·</span>' +
@@ -964,7 +1135,7 @@
     }
     if (M.err) html += '<div class="errbox">' + esc(M.err) + '</div>';
     if (hasRes && (M.dishes.length || M.unknown.length)) {
-      html += '<div id="menuRes"><div class="mres-head"><h2>메뉴 ' + M.dishes.length + '개</h2>' +
+      html += '<div id="menuRes"><div class="mres-head"><h2>메뉴 ' + M.dishes.length + '개' + (M.shop ? ' <small>· ' + esc(M.shop) + '</small>' : '') + '</h2>' +
         '<button class="linkbtn" data-act="menu-clear">지우기</button></div>' +
         '<div class="small mres-sub">눌러서 재료·맛·먹는 법을 보고, 점원에게 화면을 보여 주세요.</div>' +
         (M.hidden ? '<div class="notebox mhid">사진에서 알아볼 수 없게 읽힌 글자 ' + M.hidden + '줄은 숨겼어요. 빠진 메뉴가 있으면 ‘복사해서 붙여넣기’로 다시 해 보세요.</div>' : '') +
@@ -996,20 +1167,21 @@
     el.className = 'mdetail'; el.id = 'mdetail';
     el.innerHTML = '<div class="mdetail-bg" data-act="menu-dish-close"></div><section class="mdetail-sheet">' +
       '<div class="grab"><i></i></div>' +
-      '<div class="md-zh">' + esc(d.zh) + '</div><h2 class="md-ko">' + esc(d.ko) + '</h2>' +
+      '<div class="md-zh">' + esc(d.zh) + '</div>' + (d.kr ? '<div class="md-kr">🔊 ' + esc(d.kr) + '</div>' : '') + '<h2 class="md-ko">' + esc(d.ko) + '</h2>' +
       '<div class="mchips">' + spiceChip(d.spice) + (/^(메뉴|요리)$/.test(d.cat) ? '' : '<span class="mchip">' + esc(d.cat) + '</span>') +
       (d.price ? '<span class="mchip">메뉴판 ' + esc(d.price) + '</span>' : '') + (d.known ? '' : '<span class="mchip guess">이름으로 추정</span>') + '</div>' +
       '<div class="md-info">' +
       '<div><span>🥬</span><div><small>주재료</small><p>' + esc(d.ing) + '</p></div></div>' +
       '<div><span>😋</span><div><small>맛</small><p>' + esc(d.taste) + '</p></div></div>' +
-      '<div><span>🍴</span><div><small>이렇게 드세요</small><p>' + esc(d.tip) + '</p></div></div>' +
+      (d.tip ? '<div><span>🍴</span><div><small>이렇게 드세요</small><p>' + esc(d.tip) + '</p></div></div>' : '') +
+      (d.warn ? '<div class="md-warn"><span>⚠️</span><div><small>들어갈 수 있는 재료</small><p>' + esc(d.warn) + '</p></div></div>' : '') +
       '</div>' +
       (d.gloss && d.gloss.length ? '<div class="md-gloss"><small>글자 풀이</small><div>' + d.gloss.map(function (t) {
         return '<span class="gl' + (t[1] ? '' : ' none') + '"><b>' + esc(t[0]) + '</b><i>' + esc(t[1] || '?') + '</i></span>';
       }).join('') + '</div></div>' : '') +
       (d.known ? '' : '<div class="tiny">사전에 없는 메뉴라 이름에 들어간 글자로 추정했어요. 실제와 다를 수 있어요.</div>' +
         '<button class="btn wide sm" style="margin-top:8px" data-act="menu-pg" data-zh="' + esc(d.zh) + '">파파고로 번역 보기</button>') +
-      '<button class="btn primary wide" data-act="menu-show" data-zh="' + esc(d.zh) + '" data-ko="' + esc(d.ko) + '">점원에게 “이거 주세요” 보여 주기</button>' +
+      '<button class="btn primary wide" data-act="menu-show" data-zh="' + esc(d.zh) + '" data-ko="' + esc(d.ko) + '" data-kr="' + esc(d.kr || '') + '">점원에게 “이거 주세요” 보여 주기</button>' +
       '<button class="btn wide sm" data-act="menu-dish-close">닫기</button></section>';
     document.body.appendChild(el);
     requestAnimationFrame(function () { el.classList.add('on'); });
@@ -2111,16 +2283,26 @@
       case 'menu-cam': { var ic = $('#menuCam'); if (ic) { ic.value = ''; ic.click(); } break; }
       case 'menu-pick': { var ip = $('#menuPick'); if (ip) { ip.value = ''; ip.click(); } break; }
       case 'menu-paste': M.paste = !M.paste; render(); if (M.paste) { var ta = $('#menuText'); if (ta) ta.focus(); } break;
-      case 'menu-paste-go': { var tx = $('#menuText'); var val = tx ? tx.value : ''; if (!val.trim()) { toast('메뉴판 글자를 붙여넣어 주세요.'); break; } M.paste = false; M.img = ''; M.hidden = 0; menuApply(menuSplit(val), false); break; }
+      case 'menu-paste-go': { var tx = $('#menuText'); var val = tx ? tx.value : ''; if (!val.trim()) { toast('메뉴판 글자를 붙여넣어 주세요.'); break; } M.paste = false; M.img = ''; M.hidden = 0; if (aiKey() && navigator.onLine) aiRun('', val); else menuApply(menuSplit(val), false); break; }
       case 'menu-sample': M.img = ''; M.paste = false; M.hidden = 0; menuApply(MB.samples, false); break;
       case 'menu-clear': M.dishes = null; M.unknown = []; M.img = ''; M.err = ''; render(); break;
       case 'menu-cat': M.cat = el.getAttribute('data-cat'); { var bk = $('#menuBook'); if (bk) bk.innerHTML = menuBookList(); $$('.mcats .chip').forEach(function (c) { c.classList.toggle('on', c.getAttribute('data-cat') === M.cat); }); } break;
       case 'menu-dish': { var i = +el.getAttribute('data-i'); var d = el.getAttribute('data-src') === 'book' ? Object.assign({ price: '', known: true }, MB.dishes[i]) : M.dishes[i]; if (d) openDish(d); break; }
       case 'menu-dish-close': closeDish(); break;
+      case 'ai-key-open': M.keyOpen = true; render(); { var ki = $('#aiKeyIn'); if (ki) ki.scrollIntoView({ block: 'center' }); } break;
+      case 'ai-key-close': M.keyOpen = false; M.keyLater = true; render(); break;
+      case 'ai-studio': openUrl('https://aistudio.google.com/apikey'); break;
+      case 'ai-key-save': {
+        var kv = ($('#aiKeyIn') || {}).value || ''; kv = kv.trim();
+        if (!aiProvider(kv)) { toast('키 모양이 달라요. AIza… / sk-ant-… / sk-… 로 시작하는 키를 넣어 주세요.', 3600); break; }
+        try { localStorage.setItem(AI_KEY, kv); } catch (e2) { }
+        M.keyOpen = false; render(); toast(AI_NAME[aiProvider(kv)] + ' 키를 저장했어요. 이제 메뉴판을 찍어 보세요.', 3000); break;
+      }
+      case 'ai-key-del': try { localStorage.removeItem(AI_KEY); } catch (e3) { } M.keyOpen = false; render(); toast('키를 지웠어요.'); break;
       case 'menu-papago': if (M.raw) openUrl(papagoUrl(M.raw)); break;
       case 'menu-pg': openUrl(papagoUrl(el.getAttribute('data-zh'))); break;
       case 'menu-unk-pg': { var uu = M.unknown[+el.getAttribute('data-i')]; if (uu) openUrl(papagoUrl(uu.zh)); break; }
-      case 'menu-show': closeDish(); showZh({ label: '점원에게 보여 주는 화면', pre: '请给我这个 · 이거 주세요', zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko'), kr: '' }); break;
+      case 'menu-show': closeDish(); showZh({ label: '점원에게 보여 주는 화면', pre: '请给我这个 · 이거 주세요', zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko'), kr: el.getAttribute('data-kr') || '' }); break;
       case 'menu-unk': { var u = M.unknown[+el.getAttribute('data-i')]; if (u) showZh({ label: '점원에게 보여 주는 화면', pre: '这是什么菜？ · 이건 무슨 요리예요?', zh: u.zh, ko: '사전에 없는 메뉴예요. 점원에게 물어보세요.' }); break; }
       case 'cat': state.cat = el.getAttribute('data-cat'); state.q = ''; go('places'); break;
       case 'pcat': state.pcat = el.getAttribute('data-cat'); render(); break;
