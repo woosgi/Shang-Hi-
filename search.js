@@ -547,6 +547,20 @@ window.SHSearch = (function () {
     if (type && CAT_KO[type]) return CAT_KO[type];
     return '';
   }
+  var DIST_EN = {
+    waitan: '와이탄', huangpu: '황푸구', 'jing\'an': '징안구', jingan: '징안구', xuhui: '쉬후이구', changning: '창닝구',
+    hongkou: '훙커우구', putuo: '푸퉈구', yangpu: '양푸구', pudong: '푸둥신구', minhang: '민항구', baoshan: '바오산구',
+    jiading: '자딩구', songjiang: '쑹장구', qingpu: '칭푸구', fengxian: '펑셴구', jinshan: '진산구', chongming: '충밍구',
+    shanghai: '상하이', suzhou: '쑤저우', hangzhou: '항저우', jiaxing: '자싱', huzhou: '후저우', kunshan: '쿤산',
+    lushan: '루산', nanhui: '난후이', 'nan jing dong lu': '난징둥루', 'nanjing east road': '난징둥루'
+  };
+  function distEn(s) {
+    if (!s) return '';
+    var k = String(s).toLowerCase().trim();
+    if (DIST_EN[k]) return DIST_EN[k];
+    for (var e in DIST_EN) { if (k.indexOf(e) >= 0) return DIST_EN[e]; }
+    return '';
+  }
   var DIST_KO = {
     '黄浦区': '황푸구', '静安区': '징안구', '徐汇区': '쉬후이구', '长宁区': '창닝구', '虹口区': '훙커우구',
     '普陀区': '푸퉈구', '杨浦区': '양푸구', '浦东新区': '푸둥신구', '闵行区': '민항구', '宝山区': '바오산구',
@@ -561,7 +575,9 @@ window.SHSearch = (function () {
     var t = String(s).trim();
     if (DIST_KO[t]) return DIST_KO[t];
     for (var k in DIST_KO) { if (t.indexOf(k) >= 0) return DIST_KO[k]; }
-    return t;
+    var en = distEn(t);
+    if (en) return en;
+    return hasHanzi(t) ? t : '';
   }
   function inBox(lat, lng, b) {
     return lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
@@ -574,13 +590,14 @@ window.SHSearch = (function () {
       return (j.features || []).map(function (f) {
         var p = f.properties || {}, g = f.geometry && f.geometry.coordinates;
         if (!g) return null;
-        var name = p.name || p['name:zh'] || [p.street, p.housenumber].filter(Boolean).join(' ');
-        if (!name) return null;
-        var zh = p['name:zh'] || (hasHanzi(name) ? name : '') || p.name || '';
-        var addr = [p.street && (p.street + (p.housenumber ? ' ' + p.housenumber + '号' : '')), p.district, p.city].filter(Boolean).join(' · ');
+        var raw = p.name || p['name:zh'] || [p.street, p.housenumber].filter(Boolean).join(' ');
+        if (!raw) return null;
+        var zh = p['name:zh'] || (hasHanzi(raw) ? raw : '');
+        var road = p.street ? (p.street + (p.housenumber ? ' ' + p.housenumber + '号' : '')) : '';
+        var sub = [road, p.district || p.locality, p.city].filter(Boolean).join(' · ');
         return {
-          name: name, zh: zh, nameKo: p['name:ko'] || '',
-          sub: addr, lat: g[1], lng: g[0], source: 'osm',
+          name: zh || raw, zh: zh, raw: raw, nameKo: p['name:ko'] || '',
+          sub: sub, lat: g[1], lng: g[0], source: 'osm',
           catKo: catKo(p.osm_key, p.osm_value), catKey: p.osm_value || p.osm_key || '',
           districtKo: distKo(p.district || p.city), districtZh: p.district || p.city || '',
           type: p.type || ''
@@ -595,19 +612,23 @@ window.SHSearch = (function () {
     return fetchJson(url, 9000).then(function (j) {
       return (j || []).map(function (r) {
         var a = r.address || {}, nd = r.namedetails || {};
-        var zh = nd['name:zh'] || (hasHanzi(r.name || '') ? r.name : '') || r.name || '';
-        var name = nd['name:ko'] || r.name || zh;
-        var sub = [a.road, a.neighbourhood || a.suburb, a.city_district || a.district, a.city].filter(Boolean).join(' · ');
+        var zn = nd['name:zh'] || (hasHanzi(r.name || '') ? r.name : '');
+        var raw = r.name || zn;
+        var road = a.road || a.pedestrian || a.footway || '';
+        var sub = [road && (road + (a.house_number ? ' ' + a.house_number + '号' : '')),
+                   a.neighbourhood || a.suburb, a.city_district || a.district, a.city].filter(Boolean).join(' · ');
         return {
-          name: name, zh: zh, nameKo: nd['name:ko'] || '',
-          sub: sub || r.display_name || '', lat: parseFloat(r.lat), lng: parseFloat(r.lon), source: 'osm',
+          name: zn || raw, zh: zn, raw: raw, nameKo: nd['name:ko'] || '',
+          sub: sub || (hasHanzi(r.display_name || '') ? r.display_name : ''),
+          lat: parseFloat(r.lat), lng: parseFloat(r.lon), source: 'osm',
           catKo: catKo(r.category || r.class, r.type), catKey: r.type || '',
           districtKo: distKo(a.city_district || a.district || a.city), districtZh: a.city_district || a.district || a.city || '',
           type: r.type || ''
         };
-      }).filter(function (r) { return r.name && isFinite(r.lat); });
+      }).filter(function (r) { return (r.name || r.raw) && isFinite(r.lat); });
     });
   }
+
   function variants(q) {
     var out = [];
     function push(v) { v = String(v || '').trim(); if (v && out.indexOf(v) < 0) out.push(v); }
@@ -617,40 +638,77 @@ window.SHSearch = (function () {
     push(q);
     return out;
   }
+  function localDup(r) {
+    // 앱에 이미 있는 장소와 같은 곳이면 지도 결과에서 빼요 (같은 카드가 두 번 나오지 않게)
+    var rn = norm(r.nameKo || r.zh || r.raw || '');
+    var rz = norm(r.zh || '');
+    for (var i = 0; i < ENTRIES.length; i++) {
+      var e = ENTRIES[i];
+      if (!e.p.lat) continue;
+      if (distance(e.p, r) > 160) continue;
+      var names = [norm(e.p.ko), norm(e.p.zh)].concat(e.aliasN);
+      for (var j = 0; j < names.length; j++) {
+        var n = names[j];
+        if (!n) continue;
+        if (n === rn || n === rz) return true;
+        if (n.length >= 3 && (rn.indexOf(n) >= 0 || n.indexOf(rn) >= 0)) return true;
+        if (rz && rz.length >= 3 && (n.indexOf(rz) >= 0 || rz.indexOf(n) >= 0)) return true;
+      }
+      if (similarity(norm(e.p.ko), rn) >= 0.7 || (rz && similarity(norm(e.p.zh), rz) >= 0.8)) return true;
+    }
+    return false;
+  }
+  function mergeInto(out, list, c) {
+    (list || []).forEach(function (r) {
+      if (!isFinite(r.lat) || !inBox(r.lat, r.lng, BBOX)) return;
+      var near2 = null;
+      for (var i = 0; i < out.length; i++) { if (distance(out[i], r) < 70) { near2 = out[i]; break; } }
+      if (near2) {
+        // 같은 곳이면 중국어 이름·주소·한국어 이름이 있는 쪽으로 채워요
+        if (!near2.nameKo && r.nameKo) near2.nameKo = r.nameKo;
+        if (!hasHanzi(near2.zh) && hasHanzi(r.zh)) { near2.zh = r.zh; if (!hasHanzi(near2.name)) near2.name = r.zh; }
+        if (!hasHanzi(near2.sub) && hasHanzi(r.sub)) near2.sub = r.sub;
+        if (!near2.sub && r.sub) near2.sub = r.sub;
+        if (!near2.catKo && r.catKo) near2.catKo = r.catKo;
+        if (!near2.districtKo && r.districtKo) near2.districtKo = r.districtKo;
+        return;
+      }
+      r.dist = distance(c, r);
+      out.push(r);
+    });
+  }
   function online(q, near) {
     var raw = String(q || '').trim();
     if (!raw || !navigator.onLine) return Promise.resolve([]);
     var c = near || CENTER;
     var qs = variants(raw).slice(0, 3);
     if (!qs.length) return Promise.resolve([]);
-    var tries = qs.map(function (v) { return photon(v, c).catch(function () { return []; }); });
-    return Promise.all(tries).then(function (lists) {
+    // 오픈스트리트맵 두 곳에 동시에 물어봐요:
+    //  Photon = 중국어 이름·분류가 잘 나오고, Nominatim = 중국어/한국어 이름(namedetails)이 붙어 나와요.
+    var jobs = [photon(qs[0], c).catch(function () { return []; }), nominatim(qs[0], c).catch(function () { return []; })];
+    if (qs[1]) jobs.push(photon(qs[1], c).catch(function () { return []; }));
+    if (qs[2]) jobs.push(photon(qs[2], c).catch(function () { return []; }));
+    return Promise.all(jobs).then(function (lists) {
       var out = [];
-      lists.forEach(function (l) {
-        l.forEach(function (r) {
-          if (!inBox(r.lat, r.lng, BBOX)) return;
-          if (out.some(function (o) { return o.name === r.name && distance(o, r) < 80; })) return;
-          r.dist = distance(c, r);
-          out.push(r);
-        });
+      // 중국어·한국어 이름이 붙은 결과를 먼저 넣고 나머지를 합쳐요
+      var flat = [];
+      lists.forEach(function (l) { l.forEach(function (r) { flat.push(r); }); });
+      flat.sort(function (a, b) {
+        var sa = (hasHanzi(a.zh) ? 2 : 0) + (a.nameKo ? 1 : 0);
+        var sb = (hasHanzi(b.zh) ? 2 : 0) + (b.nameKo ? 1 : 0);
+        return sb - sa;
       });
-      out.sort(function (a, b) { return a.dist - b.dist; });
-      out = out.slice(0, 12);
-      if (out.length) return out;
-      // Photon이 비면 Nominatim으로 한 번 더
-      return nominatim(qs[0], c).then(function (list) {
-        var o2 = [];
-        list.forEach(function (r) {
-          if (!inBox(r.lat, r.lng, BBOX)) return;
-          if (o2.some(function (o) { return o.name === r.name && distance(o, r) < 80; })) return;
-          r.dist = distance(c, r);
-          o2.push(r);
-        });
-        o2.sort(function (a, b) { return a.dist - b.dist; });
-        return o2.slice(0, 10);
-      }).catch(function () { return []; });
+      mergeInto(out, flat, c);
+      out = out.filter(function (r) { return !localDup(r); });
+      out.sort(function (a, b) {
+        var ca = hasHanzi(a.zh) ? 0 : 1, cb = hasHanzi(b.zh) ? 0 : 1;
+        if (ca !== cb) return ca - cb;
+        return a.dist - b.dist;
+      });
+      return out.slice(0, 10);
     });
   }
+
   function reverse(p) {
     return fetchJson('https://photon.komoot.io/reverse?lat=' + p.lat.toFixed(6) + '&lon=' + p.lng.toFixed(6), 7000)
       .then(function (j) {

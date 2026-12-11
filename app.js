@@ -527,7 +527,7 @@
   /* 외부 결과의 중국어 이름을 한국어로 옮겨 제목에 넣어요 (한 번 옮긴 건 기억) */
   function applyTr() {
     if (!state.online || !state.online.list) return;
-    state.online.list.forEach(function (r, i) {
+    state.online.list.slice(0, 6).forEach(function (r, i) {
       var el = document.querySelector('[data-trk="' + i + '"]');
       var sub = document.querySelector('[data-trs="' + i + '"]');
       if (!el) return;
@@ -567,6 +567,7 @@
       '<button class="bigbtn danger" data-act="tab" data-tab="emergency"><span class="bi">🆘</span><span class="bt">위급상황</span><span class="bs">경찰·구급차·영사관·병원</span></button>' +
       '</div>' +
       '<button class="card phraserow" data-act="open-walk"><b>🚶 도보 길찾기</b><span class="zh-sub">출발·도착을 고르면 애플 지도 앱으로 안내</span><span class="arrow">›</span></button>' +
+      '<button class="card phraserow" data-act="near"><b>📍 내 주변 가까운 곳</b><span class="zh-sub">위치를 허용하면 지금 있는 곳에서 거리순으로</span><span class="arrow">›</span></button>' +
 
       (h ? '<article class="card placecat"><div class="pc-tap static"><div class="pc-title">' + esc(h.ko) + '</div>' +
         (h.zh ? '<div class="zh-sub">' + esc(h.zh) + '</div>' : '') +
@@ -2813,7 +2814,12 @@
         var qi = $('#q'); if (qi) { try { qi.focus(); } catch (e) { } }
         break;
       }
-      case 'near': requestPos(true); break;
+      case 'near': {
+        state.tab = 'places'; state.cat = '내 주변'; state.q = '';
+        render();
+        requestPos(true);
+        break;
+      }
       case 'fav': {
         if (!p) break;
         var fon = window.SHSearch.fav.toggle(p.id);
