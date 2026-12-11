@@ -515,7 +515,7 @@
       '<div class="zh-name">' + esc(zn) + '</div>' +
       '<div class="tr-line" data-trs="' + i + '"></div>' +
       (r.catKo || r.districtKo ? '<div class="pc-tags"><span>' + esc([r.catKo, r.districtKo].filter(Boolean).join(' · ')) + '</span></div>' : '') +
-      (r.sub ? '<div class="zh-addr">' + esc(r.sub) + '</div>' : '') +
+      (r.sub ? '<div class="zh-addr">' + esc(String(r.sub).slice(0, 70)) + '</div>' : '') +
       '</div><span class="badge-osm">지도</span></div>' +
       '<div class="copyrow">' +
       '<button class="copybig" data-act="ext-copy" data-k="' + i + '">📋 주소 복사</button>' +

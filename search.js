@@ -247,7 +247,7 @@ window.SHSearch = (function () {
     { w: ['놀이공원', '테마파크', '놀거리', '액티비티'], q: '游乐园', label: '놀거리·테마파크', note: '', ids: ['disney', 'haichang', 'aquarium', 'science', 'zoo', 'natmuseum'] },
     { w: ['라멘', '라면'], q: '拉面', label: '국수·라멘', note: '', ids: ['f-noodle', 'f-hefulaomian', 'f-wangzisha'] },
     { w: ['밥', '식사', '점심', '저녁', '뭐먹', '먹을', '배고', '맛집', '음식'], q: '餐厅', label: '먹거리', note: '상하이에서 먹어 볼 만한 곳과 먹자골목을 모았어요.', ids: ['huanghe', 'wujiang', 'yunnan', 'yuyuan-mall', 'tianzifang', 'f-xiaoyang', 'f-nanxiang'] },
-    { w: ['짐', '캐리어', '수하물', '짐보관', '보관'], q: '行李寄存', label: '짐 보관', note: '짐은 호텔 프런트에 맡기거나, 큰 지하철역의 물품보관함(寄存柜)을 쓰면 편해요.', ids: [] },
+    { w: ['짐', '캐리어', '수하물', '짐보관', '보관'], q: '寄存', label: '짐 보관', note: '짐은 호텔 프런트에 맡기거나, 큰 지하철역의 물품보관함(寄存柜)을 쓰면 편해요.', ids: [] },
     { w: ['데이트', '커플', '로맨틱'], q: '', label: '데이트 코스', note: '야경 → 카페 → 산책 순서로 묶으면 좋아요.', ids: ['bund', 'lujiazui', 'wukang', 'anfu', 'sannan', 'beibund'] },
     { w: ['사진', '인생샷', '포토', '사진찍'], q: '', label: '사진 찍기 좋은 곳', note: '', ids: ['wukang-mansion', 'bund', 'tianzifang', 'beibund', 'pearl'] },
     { w: ['비오는', '비와서', '우천', '실내'], q: '博物馆', label: '비 오는 날 실내', note: '', ids: ['museum', 'natmuseum', 'aquarium', 'science', 'ganghui', 'museum-east'] },
