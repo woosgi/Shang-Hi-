@@ -650,7 +650,12 @@ window.SHSearch = (function () {
     for (var i = 0; i < ENTRIES.length; i++) {
       var e = ENTRIES[i];
       if (!e.p.lat) continue;
-      if (distance(e.p, r) > 160) continue;
+      var dd = distance(e.p, r);
+      if (dd > 500) continue;
+      var koN2 = norm(e.p.ko), zhN2 = norm(e.p.zh);
+      var sameName = (rn && (rn === koN2 || rn === zhN2)) || (rz && (rz === koN2 || rz === zhN2));
+      if (sameName && dd < 400) return true;
+      if (dd > 160) continue;
       var names = [norm(e.p.ko), norm(e.p.zh)].concat(e.aliasN);
       for (var j = 0; j < names.length; j++) {
         var n = names[j];
@@ -710,7 +715,10 @@ window.SHSearch = (function () {
         return sb - sa;
       });
       mergeInto(out, flat, c);
-      out = out.filter(function (r) { return !localDup(r); });
+      out = out.filter(function (r) {
+        var useful = hasHanzi(r.zh) || hasHanzi(r.sub) || !!r.nameKo;
+        return useful && !localDup(r);
+      });
       out.sort(function (a, b) {
         var ca = hasHanzi(a.zh) ? 0 : 1, cb = hasHanzi(b.zh) ? 0 : 1;
         if (ca !== cb) return ca - cb;

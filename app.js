@@ -666,7 +666,9 @@
       items.sort(function (a, b) { return window.SHSearch.distance(state.pos, a.p) - window.SHSearch.distance(state.pos, b.p); });
     }
     var pos = items.map(function (it) { return it.p; });
-    var rel = (r.related || []).map(function (it) { return it.p; });
+    var shownIds = {};
+    items.forEach(function (it) { shownIds[it.p.id] = 1; });
+    var rel = (r.related || []).map(function (it) { return it.p; }).filter(function (p) { return p && !shownIds[p.id]; });
     markDist(pos.concat(rel));
     var h = '<div class="res-top"><span class="res-n">' + (r.empty ? '앱에 저장된 곳 중엔 없어요' : '검색 결과 ' + items.length + '곳') + '</span>' +
       (state.pos ? sortToggle() : '') + '</div>';
