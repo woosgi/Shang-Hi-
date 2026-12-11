@@ -803,6 +803,13 @@
     var hp = hotelPlace();
     if (hp) { markDist([hp]); h += placeCard(hp); }
 
+    var recq = window.SHSearch.recent.list();
+    if (recq.length) {
+      h += '<h2 class="grouptitle">최근 검색어</h2><div class="chips wrap">' +
+        recq.map(function (sq) { return '<button class="chip" data-act="sug" data-q="' + esc(sq) + '">' + esc(sq) + '</button>'; }).join('') +
+        '</div>';
+    }
+
     if (state.pos) {
       var near = window.SHSearch.nearBy(state.pos, 3, 3000);
       if (near.length) {
