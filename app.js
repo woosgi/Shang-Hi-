@@ -281,10 +281,15 @@
     regExt(p);
     return p;
   }
+  function extCopyText(r) {
+    var name = r.zh || r.name || '';
+    var sub = r.sub || '';
+    if (sub && /[\u3400-\u9fff]/.test(sub)) return [sub, name].filter(Boolean).join(' ');
+    return [name, sub].filter(Boolean).join(' ');
+  }
   function copyExt(r) {
     var p = extAsPlace(r);
-    var text = [r.sub, r.zh || r.name].filter(Boolean).join(' ') || r.name || '';
-    doCopy(text, p, 'full');
+    doCopy(extCopyText(r), p, 'full');
   }
   function copyPlace(p, kind) {
     if (!p) return;
@@ -313,7 +318,8 @@
       '<div class="small">' + (ok
         ? '디디·고덕지도 검색창을 길게 눌러 붙여넣으세요. 기사님께 보여 줄 때는 [크게 보기]를 쓰세요.'
         : '위 글자를 길게 눌러 직접 복사해 주세요. (사파리 홈화면 앱은 자동 복사가 막혀 있어요)') + '</div>' +
-      (p ? '<div class="cs-ko">' + esc(p.ko || '') + (p.zh && p.zh !== text ? ' · ' + esc(p.zh) : '') + '</div>' : '') +
+      (p && p.ko && p.ko !== p.zh && text.indexOf(p.ko) < 0 ? '<div class="cs-ko">' + esc(p.ko) + '</div>' : '') +
+      (/[\u3400-\u9fff]/.test(text) ? '' : '<div class="notebox" style="margin-top:8px">이 장소는 중국어 주소가 없어요. 이름으로 알려 주거나, [크게 보기]로 보여 주세요.</div>') +
       '<div class="grid2" style="margin-top:10px">' +
       '<button class="btn primary sm" data-act="cs-didi">🚕 디디 열기</button>' +
       '<button class="btn sm" data-act="cs-amap">🗺 고덕지도</button></div>' +
@@ -679,7 +685,7 @@
       h += '<h2 class="grouptitle">이런 검색어는 어때요</h2><div class="chips wrap">' +
         sug.map(function (s) { return '<button class="chip" data-act="sug" data-q="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>';
     }
-    var rec = (r.recommendations || []).map(function (it) { return it.p; });
+    var rec = r.empty ? (r.recommendations || []).map(function (it) { return it.p; }) : [];
     if (rec.length) h += '<h2 class="grouptitle">이런 곳은 어때요</h2>' + rec.map(cardFor).join('');
     return h;
   }
@@ -718,6 +724,12 @@
         list.forEach(function (r) {
           r.id = 'ext-' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5);
           regExt({ id: r.id, ko: r.nameKo || r.zh || r.name, zh: r.zh || r.name, addrZh: r.sub || '', addrKo: r.sub || '', lat: r.lat, lng: r.lng, wgs: { lat: r.lat, lng: r.lng }, cat: r.catKo || '', ext: true });
+        });
+        var seen = {};
+        list = list.filter(function (r) {
+          var k = r.nameKo || r.zh || r.name || '';
+          seen[k] = (seen[k] || 0) + 1;
+          return seen[k] <= 3;
         });
         state.online = { q: q, loading: false, list: list };
         var b = $('#onlineBox');
@@ -2846,7 +2858,7 @@
       case 'ext-copy': { var er = extAt(el.getAttribute('data-k')); if (er) copyExt(er); break; }
       case 'ext-show': {
         var es = extAt(el.getAttribute('data-k'));
-        if (es) showZh({ pre: '师傅您好，请带我去：', zh: [es.sub, es.zh || es.name].filter(Boolean).join(' '), ko: (es.nameKo || es.catKo || '') + ' · 이 화면을 기사님께 보여 주세요' });
+        if (es) showZh({ pre: '师傅您好，请带我去：', zh: extCopyText(es), ko: (es.nameKo || es.catKo || '') + ' · 이 화면을 기사님께 보여 주세요' });
         break;
       }
       case 'ext-dest': { var ed = extAt(el.getAttribute('data-k')); if (ed) openTrack('walk', extAsPlace(ed)); break; }
