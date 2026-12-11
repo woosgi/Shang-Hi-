@@ -116,24 +116,21 @@
 
   var PLACES = D.places.slice();
 
-  var FOODS = [
-    { ko: '딘타이펑', zh: '鼎泰丰', kind: '딤섬', tip: '샤오룽바오·볶음밥. 지점이 많아요.' },
-    { ko: '난샹 만터우', zh: '南翔馒头', kind: '샤오룽바오', tip: '예원 본점이 유명해요. 줄이 길어요.' },
-    { ko: '샤오양 성젠', zh: '小杨生煎', kind: '군만두', tip: '성젠바오(군만두). 육즙이 뜨거워요.' },
-    { ko: '다후춘', zh: '大壶春', kind: '성젠바오 노포', tip: '' },
-    { ko: '왕자사', zh: '王家沙', kind: '상하이 간식', tip: '새우 훈툰·국수.' },
-    { ko: '뤼보랑', zh: '绿波廊', kind: '상하이 요리', tip: '예원 안에 있어요.' },
-    { ko: '하이디라오', zh: '海底捞', kind: '훠궈', tip: '한국어 메뉴판이 있는 지점이 많아요.' },
-    { ko: '샤오룽칸', zh: '小龙坎', kind: '쓰촨 훠궈', tip: '매워요.' },
-    { ko: '타이얼', zh: '太二酸菜鱼', kind: '생선탕', tip: '4인 이상은 안 받는 지점이 있어요.' },
-    { ko: '와이포자', zh: '外婆家', kind: '항저우 가정식', tip: '가격이 저렴해요.' },
-    { ko: '난징 다파이당', zh: '南京大牌档', kind: '난징 요리', tip: '오리 선지탕.' },
-    { ko: '허푸 라오몐', zh: '和府捞面', kind: '국수', tip: '' },
-    { ko: '스타벅스', zh: '星巴克', kind: '카페', tip: '영어 주문이 돼요.' },
-    { ko: '루이싱', zh: '瑞幸', kind: '카페', tip: '앱 주문 위주라 매장이 작아요.' },
-    { ko: '매너 커피', zh: 'Manner', kind: '카페', tip: '상하이 출신 커피 체인이에요.' },
-    { ko: '아라비카', zh: '%Arabica', kind: '스페셜티 카페', tip: '우캉루·와이탄 지점이 유명해요.' }
-  ].map(function (f, i) { return { id: 'food-' + i, ko: f.ko, zh: f.zh, cat: '먹거리', kind: f.kind, tip: f.tip }; });
+  // 먹거리·카페 이름 (data.js). 좌표가 없는 이름이라 '주변에서 찾기'로 이어져요.
+  var FOODS = (D.foods || []).map(function (f, i) {
+    return {
+      id: f.id || ('food-' + i), ko: f.ko, zh: f.zh, cat: '먹거리', kind: f.kind, tip: f.tip,
+      aliases: f.aliases || [], tags: (f.tags || []).concat(['먹거리']),
+      lat: f.lat, lng: f.lng
+    };
+  });
+
+  // 외부 지도에서 찾은 장소도 byId로 다룰 수 있게
+  var EXTMAP = {};
+  function regExt(p) { if (p && p.id) EXTMAP[p.id] = p; return p.id; }
+  function rebuildIndex() {
+    try { if (window.SHSearch) window.SHSearch.build(allPlaces().concat(FOODS)); } catch (e) { }
+  }
 
   function hotel() { return store.get('hotel', null); }
   function hotelPlace() {
@@ -149,20 +146,19 @@
   function routable() { return PLACES.concat(HOSPITAL_PLACES).filter(function (p) { return p.lat && p.lng; }); }
   function byId(id) {
     if (!id) return null;
+    if (EXTMAP[id]) return EXTMAP[id];
     var all = allPlaces();
     for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    for (var j = 0; j < FOODS.length; j++) if (FOODS[j].id === id) return FOODS[j];
     return null;
   }
 
-  /* ── 검색 ───────────────────────────────────── */
-  function norm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
-  function haystack(p) {
-    return norm([p.ko, p.zh, p.short, p.addrKo, p.addrZh, p.cat, p.tip, p.kind, p.langs, (p.deps || []).join(' ')].filter(Boolean).join(' '));
-  }
+  /* ── 검색 ─────────────────────────────────────
+   * 실제 검색은 search.js(SHSearch)가 해요: 초성·오타·병음·영문·지역·뜻으로 찾고,
+   * 결과가 적으면 관련 장소·추천 검색어·비슷한 곳을 함께 돌려줘요. */
   function searchAll(q) {
-    var s = norm(q);
-    if (!s) return null;
-    return allPlaces().concat(FOODS).filter(function (p) { return haystack(p).indexOf(s) >= 0; });
+    if (!q || !String(q).trim()) return null;
+    try { return window.SHSearch.searchPlaces(q, 12); } catch (e) { return []; }
   }
 
   /* ── 표기: 한국어 크게 · 중국어 아래 작게 ────────── */
@@ -174,13 +170,20 @@
   /* ── 딥링크 ─────────────────────────────────── */
   function enc(s) { return encodeURIComponent(s || ''); }
   function mapQuery(p) { return p ? (p.zh || p.addrZh || p.ko) : ''; }
+  // 복사·기사님 화면에 쓰는 중국어: 주소를 앞에, 이름을 뒤에 (디디·고덕지도 검색창에 그대로 붙여넣기 좋게)
   function copyTextOf(p) {
     if (!p) return '';
     var parts = [];
-    if (p.zh) parts.push(p.zh);
-    if (p.addrZh && p.addrZh !== p.zh) parts.push(p.addrZh);
-    if (!parts.length) parts.push(p.ko);
-    return parts.join(' ');
+    if (p.addrZh) parts.push(p.addrZh);
+    if (p.zh && String(p.addrZh || '').indexOf(p.zh) < 0) parts.push(p.zh);
+    if (!parts.length) parts.push(p.zh || p.ko);
+    return parts.join(' ').trim();
+  }
+  function pickCopyText(p, kind) {
+    if (!p) return '';
+    if (kind === 'name') return (p.zh || p.ko || '').trim();
+    if (kind === 'addr') return (p.addrZh || p.zh || p.ko || '').trim();
+    return copyTextOf(p);
   }
   function appleView(p) { return 'https://maps.apple.com/?q=' + enc(mapQuery(p)) + '&hl=ko'; }
   function appleRoute(p, kind) {
@@ -210,29 +213,36 @@
   function vibrate(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { } }
 
   function copy(text, okMsg) {
-    var done = function () { toast(okMsg || '복사했어요. 붙여넣어 사용하세요.', 3200); vibrate(30); return true; };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(done).catch(function () { return fallbackCopy(text, done); });
-    }
-    return Promise.resolve(fallbackCopy(text, done));
+    return copyRaw(text).then(function (ok) {
+      if (ok) { toast(okMsg || '복사했어요. 붙여넣어 사용하세요.', 3200); vibrate(30); }
+      else toast('자동 복사가 안 됐어요. 아래 글자를 길게 눌러 복사해 주세요.', 3600);
+      return ok;
+    });
   }
-  function fallbackCopy(text, done) {
-    try {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '-1000px';
-      document.body.appendChild(ta);
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      var ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      if (ok) { done(); return true; }
-    } catch (e) { }
-    toast('자동 복사가 안 됐어요. 큰 글씨 화면에서 직접 선택해 복사해 주세요.', 3800);
-    showZh({ zh: text, ko: '길게 눌러 직접 복사해 주세요' });
-    return false;
+  /* 클립보드 API → 실패하면 textarea+execCommand (iOS 사파리·홈화면 앱) → 안 되면 false */
+  function copyRaw(text) {
+    text = String(text == null ? '' : text);
+    if (!text) return Promise.resolve(false);
+    var legacy = function () {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0.01;font-size:16px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { ta.setSelectionRange(0, text.length); } catch (e) { }
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+        document.body.removeChild(ta);
+        return !!ok;
+      } catch (e) { return false; }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return legacy(); });
+    }
+    return Promise.resolve(legacy());
   }
   function openUrl(url) {
     try { window.location.href = url; } catch (e) { window.open(url, '_blank'); }
@@ -251,6 +261,133 @@
   function clockText(d) {
     var h = d.getHours(), m = d.getMinutes();
     return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+
+  /* ── 복사 확인 시트 ─────────────────────────────
+   * 무엇이 복사됐는지 눈으로 확인하고 디디·고덕지도로 바로 넘어가요.
+   * 클립보드가 막힌 브라우저(iOS 홈화면 앱 등)에서는 글자를 골라 두고 직접 복사하게 해 줘요. */
+  var COPY_CUR = null;
+  function extAt(k) {
+    var o = state.online, i = parseInt(k, 10);
+    return (o && o.list && o.list[i]) ? o.list[i] : null;
+  }
+  function extAsPlace(r) {
+    var id = 'ext-' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5);
+    var p = {
+      id: id, ko: r.nameKo || r.name || '지도에서 찾은 곳', zh: r.zh || r.name || '',
+      addrZh: r.sub || '', addrKo: r.sub || '', lat: r.lat, lng: r.lng,
+      wgs: { lat: r.lat, lng: r.lng }, cat: '지도', ext: true, tip: r.catKo || ''
+    };
+    regExt(p);
+    return p;
+  }
+  function copyExt(r) {
+    var p = extAsPlace(r);
+    var text = [r.sub, r.zh || r.name].filter(Boolean).join(' ') || r.name || '';
+    doCopy(text, p, 'full');
+  }
+  function copyPlace(p, kind) {
+    if (!p) return;
+    var text = pickCopyText(p, kind);
+    if (!text) { toast('복사할 중국어 주소가 없어요. 숙소라면 중국어 주소를 넣어 주세요.'); return; }
+    doCopy(text, p, kind || 'full');
+  }
+  function doCopy(text, p, kind) {
+    copyRaw(text).then(function (ok) {
+      if (ok) vibrate(30);
+      showCopySheet(text, p, kind, ok);
+    });
+  }
+  function showCopySheet(text, p, kind, ok) {
+    closeCopySheet();
+    var el = document.createElement('div');
+    el.className = 'copysheet';
+    el.id = 'copySheet';
+    el.innerHTML =
+      '<div class="cs-bg" data-act="cs-close"></div>' +
+      '<section class="cs-card">' +
+      '<div class="cs-top"><b>' + (ok ? '✅ 복사했어요' : '✋ 복사가 안 됐어요') + '</b>' +
+      '<button class="cs-x" data-act="cs-close" aria-label="닫기">×</button></div>' +
+      '<div class="cs-what">' + (kind === 'name' ? '중국어 이름' : kind === 'addr' ? '중국어 주소' : '중국어 주소 + 이름') + '</div>' +
+      '<textarea class="cs-text" id="csText" rows="3" readonly>' + esc(text) + '</textarea>' +
+      '<div class="small">' + (ok
+        ? '디디·고덕지도 검색창을 길게 눌러 붙여넣으세요. 기사님께 보여 줄 때는 [크게 보기]를 쓰세요.'
+        : '위 글자를 길게 눌러 직접 복사해 주세요. (사파리 홈화면 앱은 자동 복사가 막혀 있어요)') + '</div>' +
+      (p ? '<div class="cs-ko">' + esc(p.ko || '') + (p.zh && p.zh !== text ? ' · ' + esc(p.zh) : '') + '</div>' : '') +
+      '<div class="grid2" style="margin-top:10px">' +
+      '<button class="btn primary sm" data-act="cs-didi">🚕 디디 열기</button>' +
+      '<button class="btn sm" data-act="cs-amap">🗺 고덕지도</button></div>' +
+      '<div class="grid3" style="margin-top:8px">' +
+      '<button class="btn tiny" data-act="cs-recopy" data-kind="full">주소+이름</button>' +
+      '<button class="btn tiny" data-act="cs-recopy" data-kind="addr">주소만</button>' +
+      '<button class="btn tiny" data-act="cs-recopy" data-kind="name">이름만</button></div>' +
+      '<button class="btn wide sm" style="margin-top:8px" data-act="cs-close">닫기</button>' +
+      '</section>';
+    document.body.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('on'); });
+    COPY_CUR = { text: text, p: p, kind: kind };
+    if (p) { try { window.SHSearch.copied.add(p); } catch (e) { } }
+    if (!ok) {
+      var ta = $('#csText');
+      if (ta) { ta.removeAttribute('readonly'); try { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); } catch (e) { } }
+    }
+  }
+  function closeCopySheet() {
+    var el = $('#copySheet');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  /* ── 내 위치 ─────────────────────────────────── */
+  function requestPos(force) {
+    if (state.posAsking) return;
+    if (state.pos && !force) return;
+    state.posState = 'loading'; state.posAsking = true;
+    if (state.tab === 'places') render();
+    window.SHSearch.locate().then(function (pos) {
+      state.pos = pos; state.posState = 'ok'; state.posAsking = false;
+      if (state.tab === 'places') render();
+      toast('📍 내 위치에서 가까운 순으로 보여 드려요.');
+    }).catch(function (e) {
+      state.posAsking = false; state.posState = 'denied';
+      if (state.tab === 'places') render();
+      toast(e && e.code === 1
+        ? '위치 권한이 꺼져 있어요. 사파리 주소창 왼쪽 aA → 웹사이트 설정에서 허용해 주세요.'
+        : '위치를 확인하지 못했어요. 상하이 중심으로 보여 드릴게요.', 4200);
+    });
+  }
+
+  /* ── 업데이트 안내 (처음 한 번만) ───────────────── */
+  var UPD = {
+    v: 'v15-2026-12-12',
+    title: 'Shang-Hi👋 새로워졌어요',
+    lines: [
+      '🔎 <b>장소 검색이 훨씬 똑똑해졌어요.</b> 한글·초성(ㅇㅇㅌ)·오타·영어·병음으로 찾아도 되고, 상하이 근교(쑤저우·항저우·수향 마을)까지 나와요.',
+      '📍 <b>내 주변·지도에서 더 찾기.</b> 위치를 허용하면 가까운 순으로 보여 주고, 앱에 없는 장소도 지도에서 찾아 중국어 이름과 한국어 뜻을 함께 보여 드려요.',
+      '📋 <b>주소 복사가 편해졌어요.</b> 중국어 주소·이름을 골라 복사하고, 무엇이 복사됐는지 확인한 뒤 디디·고덕지도로 바로 넘어가요.',
+      '🀄 <b>모든 장소 카드에</b> 중국어 이름·주소와 한국어 설명이 같이 있어요.'
+    ]
+  };
+  function showUpdate(force) {
+    if (!force && store.get('seenUpdate', '') === UPD.v) return;
+    if ($('#updModal')) return;
+    var el = document.createElement('div');
+    el.className = 'updmodal';
+    el.id = 'updModal';
+    el.innerHTML = '<div class="um-bg" data-act="update-close"></div>' +
+      '<section class="um-card">' +
+      '<div class="um-badge">업데이트 안내</div>' +
+      '<h2>' + esc(UPD.title) + '</h2>' +
+      UPD.lines.map(function (l) { return '<p class="um-line">' + l + '</p>'; }).join('') +
+      '<button class="btn primary wide" style="margin-top:14px" data-act="update-close">확인했어요</button>' +
+      '<div class="tiny center" style="margin-top:8px">더보기 → 업데이트 안내에서 다시 볼 수 있어요.</div>' +
+      '</section>';
+    document.body.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('on'); });
+  }
+  function closeUpdate() {
+    var el = $('#updModal');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    store.set('seenUpdate', UPD.v);
   }
 
   /* ── 큰 글씨(중국어) 화면 ───────────────────────── */
@@ -281,78 +418,140 @@
     return '<div class="deps">' + p.deps.map(function (d) { return '<span>' + esc(d) + '</span>'; }).join('') + '</div>';
   }
 
+  function distTag(p) {
+    return (p && p.__d != null && isFinite(p.__d)) ? '<span class="dist">📍 ' + fmtDist(p.__d) + '</span>' : '';
+  }
+
   function placeCard(p) {
     var isH = !!p.hospital;
-    var head = isH
-      ? '<div class="pc-head"><div>' + pair(p.ko, p.zh) + (p.langs ? '<div class="langs">응대 ' + esc(p.langs) + '</div>' : '') + '</div>' +
-        (p.phone ? '<button class="icon-btn" data-act="call" data-tel="' + esc(p.phone) + '" aria-label="전화">☎</button>' : '') + '</div>' +
-        (p.addrKo ? '<div class="addr-ko">' + esc(p.addrKo) + '</div>' : '') +
-        (p.addrZh ? '<div class="zh-sub">' + esc(p.addrZh) + '</div>' : '') +
-        depsChips(p) +
-        (p.tip ? '<div class="tip">' + esc(p.tip) + '</div>' : '')
-      : '<button class="pc-tap" data-act="show-zh" data-id="' + p.id + '">' +
-        '<div class="pc-title">' + esc(p.ko) + '</div>' +
-        (p.zh ? '<div class="zh-sub">' + esc(p.zh) + '</div>' : '') +
-        (p.addrKo ? '<div class="addr-ko">' + esc(p.addrKo) + '</div>' : '') +
-        (p.addrZh ? '<div class="zh-sub small">' + esc(p.addrZh) + '</div>' : '') +
-        '<span class="hint">눌러서 기사님께 크게 보여 주기</span>' +
-        '</button>' +
-        (p.tip ? '<div class="tip">' + esc(p.tip) + '</div>' : '');
+    var fav = window.SHSearch ? window.SHSearch.fav.has(p.id) : false;
+    var tags = (p.tags || []).filter(function (t) { return t !== p.cat; }).slice(0, 3);
+    var head =
+      '<div class="pc-head"><div class="pc-name">' +
+      '<div class="pc-title">' + esc(p.ko) + distTag(p) + '</div>' +
+      (p.zh ? '<button class="zh-name" data-act="show-zh" data-id="' + p.id + '">' + esc(p.zh) + '</button>' : '') +
+      (p.addrKo ? '<div class="addr-ko">' + esc(p.addrKo) + '</div>' : '') +
+      (p.addrZh ? '<div class="zh-addr">' + esc(p.addrZh) + '</div>' : '') +
+      (p.langs ? '<div class="langs">응대 ' + esc(p.langs) + '</div>' : '') +
+      (tags.length ? '<div class="pc-tags">' + tags.map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+      '</div>' +
+      '<button class="fav-btn' + (fav ? ' on' : '') + '" data-act="fav" data-id="' + p.id + '" aria-label="즐겨찾기">' + (fav ? '★' : '☆') + '</button>' +
+      (isH && p.phone ? '<button class="icon-btn" data-act="call" data-tel="' + esc(p.phone) + '" aria-label="전화">☎</button>' : '') +
+      '</div>' +
+      depsChips(p) +
+      (p.tip ? '<div class="tip">' + esc(p.tip) + '</div>' : '');
 
-    var actions;
+    var copyRow = '<div class="copyrow">' +
+      '<button class="copybig" data-act="copy" data-id="' + p.id + '">📋 중국어 주소 복사</button>' +
+      (p.zh ? '<button class="btn tiny" data-act="show-zh" data-id="' + p.id + '">기사님께 크게</button>' : '') +
+      '</div>';
+
+    var acts;
     if (isH) {
-      actions = '<div class="grid2 mb8">' +
+      acts = '<div class="grid2 mb8">' +
         '<button class="btn primary sm" data-act="call" data-tel="' + esc(p.phone) + '">전화 걸기</button>' +
-        '<button class="btn sm" data-act="open-taxi" data-id="' + p.id + '">택시로 가기</button>' +
-        '</div><div class="grid3">' +
+        '<button class="btn sm" data-act="open-taxi" data-id="' + p.id + '">택시로 가기</button></div>' + copyRow +
+        '<div class="grid3">' +
         '<button class="btn tiny" data-act="apple" data-id="' + p.id + '">애플 지도</button>' +
         '<button class="btn tiny" data-act="amap" data-id="' + p.id + '">고덕지도</button>' +
-        '<button class="btn tiny" data-act="copy" data-id="' + p.id + '">주소 복사</button></div>';
+        '<button class="btn tiny" data-act="copy" data-kind="name" data-id="' + p.id + '">이름만 복사</button></div>';
     } else if (p.noRoute) {
-      actions = '<div class="grid2 mb8">' +
+      acts = '<div class="grid2 mb8">' +
         '<button class="btn primary sm" data-act="open-taxi" data-id="' + p.id + '">택시로 가기</button>' +
-        '<button class="btn sm" data-act="copy" data-id="' + p.id + '">주소 복사</button>' +
-        '</div><div class="grid3">' +
+        '<button class="btn sm" data-act="edit-hotel">숙소 수정</button></div>' + copyRow +
+        '<div class="grid3">' +
         '<button class="btn tiny" data-act="apple" data-id="' + p.id + '">애플 지도</button>' +
         '<button class="btn tiny" data-act="amap" data-id="' + p.id + '">고덕지도</button>' +
-        '<button class="btn tiny" data-act="edit-hotel">숙소 수정</button></div>';
-    } else {
-      actions = '<div class="grid2 mb8">' +
+        '<button class="btn tiny" data-act="copy" data-kind="name" data-id="' + p.id + '">이름만 복사</button></div>';
+    } else if (p.lat) {
+      acts = '<div class="grid2 mb8">' +
         '<button class="btn primary sm" data-act="open-walk" data-id="' + p.id + '">도보 안내</button>' +
-        '<button class="btn sm" data-act="open-taxi" data-id="' + p.id + '">택시 모드</button>' +
-        '</div><div class="grid4">' +
+        '<button class="btn sm" data-act="open-taxi" data-id="' + p.id + '">택시 모드</button></div>' + copyRow +
+        '<div class="grid4">' +
         '<button class="btn tiny" data-act="apple" data-id="' + p.id + '">애플지도</button>' +
         '<button class="btn tiny" data-act="amap" data-id="' + p.id + '">고덕</button>' +
         '<button class="btn tiny" data-act="didi" data-id="' + p.id + '">디디</button>' +
-        '<button class="btn tiny" data-act="copy" data-id="' + p.id + '">복사</button></div>';
+        '<button class="btn tiny" data-act="copy" data-kind="name" data-id="' + p.id + '">이름만</button></div>';
+    } else {
+      acts = copyRow + '<div class="grid3">' +
+        '<button class="btn tiny" data-act="amap" data-id="' + p.id + '">고덕지도</button>' +
+        '<button class="btn tiny" data-act="copy" data-kind="name" data-id="' + p.id + '">이름만 복사</button>' +
+        '<button class="btn tiny" data-act="apple" data-id="' + p.id + '">애플 지도</button></div>';
     }
-    return '<article class="card placecat">' + head + actions + '</article>';
+    return '<article class="card placecat">' + head + acts + '</article>';
   }
 
   function foodCard(f) {
+    var fav = window.SHSearch ? window.SHSearch.fav.has(f.id) : false;
+    var kindLine = [f.kind].concat((f.tags || []).filter(function (t) { return t !== '먹거리' && t !== f.kind; }).slice(0, 2)).filter(Boolean).join(' · ');
     return '<article class="card placecat">' +
-      '<button class="pc-tap" data-act="show-food" data-zh="' + esc(f.zh) + '" data-ko="' + esc(f.ko) + '">' +
-      '<div class="pc-title">' + esc(f.ko) + '</div>' +
-      '<div class="zh-sub">' + esc(f.zh) + '</div>' +
-      (f.kind ? '<div class="addr-ko">' + esc(f.kind) + '</div>' : '') +
-      '<span class="hint">눌러서 가게 이름 크게 보기</span></button>' +
+      '<div class="pc-head"><div class="pc-name">' +
+      '<div class="pc-title">' + esc(f.ko) + distTag(f) + '</div>' +
+      (f.zh ? '<div class="zh-name">' + esc(f.zh) + '</div>' : '') +
+      (kindLine ? '<div class="addr-ko">' + esc(kindLine) + '</div>' : '') +
+      '</div><button class="fav-btn' + (fav ? ' on' : '') + '" data-act="fav" data-id="' + f.id + '" aria-label="즐겨찾기">' + (fav ? '★' : '☆') + '</button></div>' +
       (f.tip ? '<div class="tip">' + esc(f.tip) + '</div>' : '') +
-      '<div class="grid3">' +
-      '<button class="btn tiny" data-act="amap-food" data-copy="' + esc(f.zh) + '">주변에서 찾기</button>' +
-      '<button class="btn tiny" data-act="copy" data-copy="' + esc(f.zh) + '">이름 복사</button>' +
-      '<button class="btn tiny" data-act="apple-food" data-copy="' + esc(f.zh) + '">애플 지도</button>' +
-      '</div></article>';
+      '<div class="copyrow">' +
+      '<button class="copybig" data-act="show-food" data-zh="' + esc(f.zh) + '" data-ko="' + esc(f.ko) + '">🍜 가게 이름 보여 주기</button>' +
+      '<button class="btn tiny" data-act="copy" data-copy="' + esc(f.zh) + '">이름 복사</button></div>' +
+      '<div class="grid2">' +
+      '<button class="btn tiny" data-act="amap-food" data-copy="' + esc(f.zh) + '">내 주변에서 찾기</button>' +
+      '<button class="btn tiny" data-act="apple-food" data-copy="' + esc(f.zh) + '">애플 지도</button></div></article>';
   }
 
-  function groupedCards() {
-    var h = hotelPlace();
-    var airports = PLACES.filter(function (p) { return p.cat === '공항·역'; });
-    var sights = PLACES.filter(function (p) { return ['명소', '쇼핑', '산책', '영사관'].indexOf(p.cat) >= 0; });
-    return (h ? placeCard(h) : '') +
-      '<h2 class="grouptitle">공항 · 역</h2>' + airports.map(placeCard).join('') +
-      '<h2 class="grouptitle">명소 · 거리</h2>' + sights.map(placeCard).join('') +
-      '<h2 class="grouptitle">먹거리 · 카페</h2>' + FOODS.map(foodCard).join('') +
-      '<h2 class="grouptitle">긴급 병원</h2>' + HOSPITAL_PLACES.map(placeCard).join('');
+  /* 지도(오픈스트리트맵)에서 찾은 장소 카드 — 중국어 이름 + 한국어 옮김 */
+  function extCard(r, i) {
+    var zn = r.zh || r.name || '';
+    var title = r.nameKo || zn;
+    return '<article class="card placecat ext">' +
+      '<div class="pc-head"><div class="pc-name">' +
+      '<div class="pc-title"><span data-trk="' + i + '">' + esc(title) + '</span>' + (r.dist != null ? '<span class="dist">📍 ' + fmtDist(r.dist) + '</span>' : '') + '</div>' +
+      '<div class="zh-name">' + esc(zn) + '</div>' +
+      '<div class="tr-line" data-trs="' + i + '"></div>' +
+      (r.catKo || r.districtKo ? '<div class="pc-tags"><span>' + esc([r.catKo, r.districtKo].filter(Boolean).join(' · ')) + '</span></div>' : '') +
+      (r.sub ? '<div class="zh-addr">' + esc(r.sub) + '</div>' : '') +
+      '</div><span class="badge-osm">지도</span></div>' +
+      '<div class="copyrow">' +
+      '<button class="copybig" data-act="ext-copy" data-k="' + i + '">📋 주소 복사</button>' +
+      '<button class="btn tiny" data-act="ext-show" data-k="' + i + '">기사님께 크게</button></div>' +
+      '<div class="grid2">' +
+      '<button class="btn tiny" data-act="ext-dest" data-k="' + i + '">여기로 가기</button>' +
+      '<button class="btn tiny" data-act="ext-amap" data-k="' + i + '">고덕지도</button></div></article>';
+  }
+
+  function cardFor(p) {
+    if (!p) return '';
+    return (p.cat === '먹거리' && !p.lat) ? foodCard(p) : placeCard(p);
+  }
+
+  /* 외부 결과의 중국어 이름을 한국어로 옮겨 제목에 넣어요 (한 번 옮긴 건 기억) */
+  function applyTr() {
+    if (!state.online || !state.online.list) return;
+    state.online.list.forEach(function (r, i) {
+      var el = document.querySelector('[data-trk="' + i + '"]');
+      var sub = document.querySelector('[data-trs="' + i + '"]');
+      if (!el) return;
+      if (r.nameKo) { el.textContent = r.nameKo; if (sub) sub.textContent = '지도에 한국어 이름이 있어요'; return; }
+      var zn = r.zh || r.name || '';
+      if (!zn || !window.SHSearch.hasHanzi(zn) || el.getAttribute('data-tr-done')) return;
+      el.setAttribute('data-tr-done', '1');
+      if (sub) sub.textContent = '한국어로 옮기는 중…';
+      window.SHSearch.localize(zn).then(function (ko) {
+        var e2 = document.querySelector('[data-trk="' + i + '"]');
+        var s2 = document.querySelector('[data-trs="' + i + '"]');
+        if (!e2) return;
+        if (ko) { e2.textContent = ko; if (s2) s2.textContent = '중국어 이름을 한국어로 옮긴 것 (읽기 도움)'; }
+        else if (s2) s2.textContent = '한국어 표기가 없어요 · 중국어 이름을 기사님께 보여 주세요';
+      });
+    });
+  }
+
+  function topTiles() {
+    var ids = ['bund', 'yuyuan', 'nanjing', 'disney', 'pearl', 'xintiandi', 'hongqiao-rail', 'pudong'];
+    return '<div class="tilegrid">' + ids.map(function (id) {
+      var p = byId(id); if (!p) return '';
+      return '<button class="tile" data-act="show-zh" data-id="' + id + '"><b>' + esc(p.ko) + '</b><span class="zh-sub">' + esc(p.zh) + '</span></button>';
+    }).join('') + '</div>';
   }
 
   /* ── 홈 ─────────────────────────────────────── */
@@ -416,38 +615,219 @@
   }
 
   /* ── 장소 ───────────────────────────────────── */
+  var CATS = ['전체', '내 주변', '명소', '쇼핑', '먹거리', '카페', '산책', '공항·역', '근교', '병원', '숙소'];
+
   function viewPlaces() {
     var cat = state.cat || '전체';
-    var cats = ['전체', '공항·역', '명소', '쇼핑', '산책', '먹거리', '병원', '숙소'];
-    return '<section class="view-head"><h1>장소 검색</h1><p>한국어로 찾으세요. 중국어 이름과 주소도 함께 찾아 줍니다.</p></section>' +
-      '<div class="searchwrap"><input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="예) 와이탄, 훙차오, 성젠, 병원" value="' + esc(state.q || '') + '" autocomplete="off"></div>' +
-      '<div class="chips">' + cats.map(function (c) {
+    return '<section class="view-head"><h1>장소 검색</h1><p>한국어 · 초성(ㅇㅇㅌ) · 중국어 · 영어로 찾아요. 중국어 이름과 주소도 함께 보여 드려요.</p></section>' +
+      '<div class="searchwrap"><input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="예) 와이탄, ㅇㅇㅌ, 훙차오, 성젠, 병원" value="' + esc(state.q || '') + '" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+      (state.q ? '<button class="clearq" data-act="clear-q" aria-label="지우기">×</button>' : '') + '</div>' +
+      '<div class="chips">' + CATS.map(function (c) {
         return '<button class="chip' + (c === cat ? ' on' : '') + '" data-act="cat" data-cat="' + c + '">' + c + '</button>';
       }).join('') + '</div>' +
       '<div id="plist">' + placeList() + '</div>';
   }
+
   function placeList() {
-    var cat = state.cat || '전체';
     var q = (state.q || '').trim();
-    var found = searchAll(q);
-    if (q) {
-      if (!found.length) {
-        return '<article class="card"><div class="small">“' + esc(q) + '”에 맞는 곳을 찾지 못했어요.</div>' +
-          '<div class="small" style="margin-top:6px">다른 말로 찾아보거나, 고덕지도에 직접 입력해 보세요.</div></article>';
-      }
-      return '<div class="small" style="padding:0 4px 8px">검색 결과 ' + found.length + '개</div>' +
-        found.map(function (p) { return p.cat === '먹거리' ? foodCard(p) : placeCard(p); }).join('');
-    }
-    if (cat !== '전체') {
-      if (cat === '숙소' && !hotelPlace()) {
-        return '<article class="card"><div class="small">아직 숙소를 등록하지 않았어요. 숙소 이름과 중국어 주소를 저장해 두면 택시·지도 버튼이 바로 붙어요.</div>' +
-          '<button class="btn primary sm wide" style="margin-top:10px" data-act="edit-hotel">숙소 등록하기</button></article>';
-      }
-      var items = cat === '병원' ? HOSPITAL_PLACES
-        : allPlaces().concat(FOODS).filter(function (p) { return p.cat === cat; });
-      return items.map(function (p) { return p.cat === '먹거리' ? foodCard(p) : placeCard(p); }).join('');
-    }
+    if (q) return searchResults(q);
+    if (state.cat === '내 주변') return nearList();
+    if (state.cat && state.cat !== '전체') return catList(state.cat);
     return groupedCards();
+  }
+
+  function markDist(list) {
+    list.forEach(function (p) {
+      if (!p) return;
+      if (state.pos && p.lat) p.__d = window.SHSearch.distance(state.pos, p);
+      else delete p.__d;
+    });
+    return list;
+  }
+
+  function sortToggle() {
+    return '<div class="sorttog">' +
+      '<button class="st' + (state.sort !== 'dist' ? ' on' : '') + '" data-act="sort" data-sort="rel">관련도순</button>' +
+      '<button class="st' + (state.sort === 'dist' ? ' on' : '') + '" data-act="sort" data-sort="dist">거리순</button></div>';
+  }
+
+  /* 검색 결과 화면: 앱 장소 → 지도에서 더 찾기 → 연관 검색어 → 추천 */
+  function searchResults(q) {
+    var r = window.SHSearch.search(q);
+    var items = r.items.slice();
+    if (state.sort === 'dist' && state.pos) {
+      items.sort(function (a, b) { return window.SHSearch.distance(state.pos, a.p) - window.SHSearch.distance(state.pos, b.p); });
+    }
+    var pos = items.map(function (it) { return it.p; });
+    var rel = (r.related || []).map(function (it) { return it.p; });
+    markDist(pos.concat(rel));
+    var h = '<div class="res-top"><span class="res-n">' + (r.empty ? '앱에 저장된 곳 중엔 없어요' : '검색 결과 ' + items.length + '곳') + '</span>' +
+      (state.pos ? sortToggle() : '') + '</div>';
+    if (r.intent && (r.intent.label || r.intent.note)) {
+      h += '<article class="card intent"><b>💡 ' + esc(r.intent.label || q) + '</b>' +
+        (r.intent.note ? '<div class="small">' + esc(r.intent.note) + '</div>' : '') + '</article>';
+    }
+    if (items.length) {
+      h += '<div id="localRes">' + items.map(function (it) { return cardFor(it.p); }).join('') + '</div>';
+      if (state.pos && r.items.length > 3) h += '<div class="tiny center">거리를 누르면 가까운 순으로 바뀌어요</div>';
+    }
+    if (rel.length) h += '<h2 class="grouptitle">관련 장소</h2>' + rel.map(cardFor).join('');
+    h += onlineBox(q);
+    var sug = (r.suggestions || []).filter(function (s) { return window.SHSearch.norm(s) !== window.SHSearch.norm(q); });
+    if (sug.length) {
+      h += '<h2 class="grouptitle">이런 검색어는 어때요</h2><div class="chips wrap">' +
+        sug.map(function (s) { return '<button class="chip" data-act="sug" data-q="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>';
+    }
+    var rec = (r.recommendations || []).map(function (it) { return it.p; });
+    if (rec.length) h += '<h2 class="grouptitle">이런 곳은 어때요</h2>' + rec.map(cardFor).join('');
+    return h;
+  }
+
+  function onlineBox(q) {
+    return '<div id="onlineBox">' + onlineInner(q) + '</div>';
+  }
+  function onlineInner(q) {
+    var o = state.online;
+    var h = '<h2 class="grouptitle">지도에서 더 찾기 <span class="gt-n">OPENSTREETMAP</span></h2>';
+    if (!navigator.onLine) {
+      return h + '<article class="card small">인터넷이 없어 지도 검색은 건너뛰었어요. 위에 저장된 장소로도 대부분 찾을 수 있어요.</article>';
+    }
+    if (!o || o.q !== q) return h + '<article class="card small">지도에서 “‘' + esc(q) + '”를 찾아볼게요…</article>';
+    if (o.loading) return h + '<article class="card small" id="onlineLoad">🔎 “‘' + esc(q) + '”를 지도에서 찾는 중이에요…</article>';
+    if (o.list && o.list.length) {
+      return h + '<div class="tiny">중국어로만 적힌 장소도 있어요. 중국어 이름을 한국어로 옮겨 함께 보여 드려요.</div>' +
+        o.list.map(function (r, i) { return extCard(r, i); }).join('');
+    }
+    return h + '<article class="card small">지도에서도 찾지 못했어요. 다른 말로 찾아보거나, 아래 버튼으로 현지 지도에 바로 검색해 보세요.' +
+      '<div class="grid2" style="margin-top:10px">' +
+      '<button class="btn sm" data-act="amap-q" data-q="' + esc(q) + '">고덕지도에서 찾기</button>' +
+      '<button class="btn sm" data-act="papago-q" data-q="' + esc(q) + '">파파고로 번역</button></div></article>';
+  }
+
+  var onlineTimer = null;
+  function scheduleOnline(q) {
+    q = String(q || '').trim();
+    clearTimeout(onlineTimer);
+    if (!q) { state.online = null; return; }
+    state.online = { q: q, loading: true, list: [] };
+    var seq = (state.onlineSeq = (state.onlineSeq || 0) + 1);
+    onlineTimer = setTimeout(function () {
+      window.SHSearch.online(q, state.pos || null).then(function (list) {
+        if (seq !== state.onlineSeq) return;
+        list.forEach(function (r) {
+          r.id = 'ext-' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5);
+          regExt({ id: r.id, ko: r.nameKo || r.zh || r.name, zh: r.zh || r.name, addrZh: r.sub || '', addrKo: r.sub || '', lat: r.lat, lng: r.lng, wgs: { lat: r.lat, lng: r.lng }, cat: r.catKo || '', ext: true });
+        });
+        state.online = { q: q, loading: false, list: list };
+        var b = $('#onlineBox');
+        if (b && (state.q || '').trim() === q) { b.innerHTML = onlineInner(q); applyTr(); }
+      }).catch(function () {
+        if (seq !== state.onlineSeq) return;
+        state.online = { q: q, loading: false, list: [] };
+        var b = $('#onlineBox');
+        if (b && (state.q || '').trim() === q) { b.innerHTML = onlineInner(q); }
+      });
+    }, 420);
+  }
+
+  function nearList() {
+    if (!state.pos) {
+      if (state.posState === 'loading') return '<article class="card small">📍 현재 위치를 확인하는 중이에요…</article>';
+      return '<article class="card"><b>📍 내 주변</b>' +
+        '<div class="small">위치를 허용하면 지금 있는 곳에서 가까운 장소를 거리순으로 보여 드려요. (상하이 밖이어도 저장된 장소는 거리를 알려 드려요)</div>' +
+        (state.posState === 'denied' ? '<div class="errbox" style="margin-top:10px">위치 권한이 꺼져 있어요. 사파리 주소창 왼쪽 ‘aA’ → 웹사이트 설정에서 위치를 허용해 주세요.</div>' : '') +
+        '<div class="grid2" style="margin-top:10px"><button class="btn primary sm" data-act="near">위치 허용하기</button>' +
+        '<button class="btn sm" data-act="tab" data-tab="places">전체 보기</button></div></article>';
+    }
+    var list = window.SHSearch.nearBy(state.pos, 12, 5000);
+    if (!list.length) return '<article class="card small">5km 안에 저장된 장소가 없어요. 위 검색창에서 찾아보세요.</article>';
+    list.forEach(function (it) { it.p.__d = it.d; });
+    return '<div class="res-top"><span class="res-n">내 위치에서 가까운 순 · ‘' + (state.pos.approx ? '마지막 위치' : '지금 위치') + '</span></div>' +
+      list.map(function (it) { return cardFor(it.p); }).join('');
+  }
+
+  function catList(cat) {
+    var list;
+    if (cat === '숙소') {
+      var hp = hotelPlace();
+      if (!hp) return '<article class="card"><b>내 숙소</b><div class="small">숙소 이름과 중국어 주소를 저장해 두면, 여기서 바로 주소 복사·택시가 돼요.</div>' +
+        '<button class="btn primary sm wide" style="margin-top:10px" data-act="edit-hotel">숙소 등록하기</button></article>';
+      list = [hp];
+    } else if (cat === '카페') {
+      list = allPlaces().concat(FOODS).filter(function (p) {
+        return (p.tags || []).indexOf('카페') >= 0 || p.cat === '카페' || (p.kind || '').indexOf('카페') >= 0;
+      });
+    } else if (cat === '병원') {
+      list = HOSPITAL_PLACES.slice();
+    } else if (cat === '근교') {
+      list = PLACES.filter(function (p) { return p.region === 'near'; });
+    } else {
+      list = allPlaces().concat(FOODS).filter(function (p) { return p.cat === cat; });
+    }
+    if (!list.length) return '<article class="card small">아직 없어요. 위 검색창에서 찾아보세요.</article>';
+    if (state.pos) {
+      list = list.slice().sort(function (a, b) {
+        var da = a.lat ? window.SHSearch.distance(state.pos, a) : Infinity;
+        var db = b.lat ? window.SHSearch.distance(state.pos, b) : Infinity;
+        return da - db;
+      });
+    }
+    markDist(list);
+    return list.map(cardFor).join('');
+  }
+
+  function groupedCards() {
+    var h = '';
+    var hp = hotelPlace();
+    if (hp) { markDist([hp]); h += placeCard(hp); }
+
+    if (state.pos) {
+      var near = window.SHSearch.nearBy(state.pos, 3, 3000);
+      if (near.length) {
+        near.forEach(function (it) { it.p.__d = it.d; });
+        h += '<h2 class="grouptitle">내 주변 가까운 곳</h2>' + near.map(function (it) { return cardFor(it.p); }).join('');
+        h += '<button class="morebtn" data-act="cat" data-cat="내 주변">내 주변 전체 보기 ›</button>';
+      }
+    } else {
+      h += '<button class="card nearcta" data-act="near"><span class="ico-big">📍</span><span class="nc-t"><b>내 주변 가까운 곳</b><span class="small">위치를 허용하면 거리순으로 보여 드려요</span></span><span class="arrow">›</span></button>';
+    }
+
+    var favs = window.SHSearch.fav.list().map(byId).filter(Boolean);
+    if (favs.length) { markDist(favs); h += '<h2 class="grouptitle">즐겨찾기</h2>' + favs.map(cardFor).join(''); }
+
+    var rec = window.SHSearch.copied.list();
+    if (rec.length) {
+      h += '<h2 class="grouptitle">최근 복사한 곳</h2><div class="card reclist">' + rec.map(function (it) {
+        var p = byId(it.id);
+        var txt = [it.addrZh, it.zh].filter(Boolean).join(' ') || it.zh || it.ko;
+        return '<div class="recrow">' +
+          '<button class="recmain" data-act="rec-open" data-id="' + esc(it.id) + '"><b>' + esc(it.ko || '') + '</b><span class="zh-sub">' + esc(it.zh || '') + '</span></button>' +
+          '<button class="mini" data-act="copy" data-copy="' + esc(txt) + '">복사</button></div>';
+      }).join('') + '<button class="linkbtn" data-act="rec-clear">기록 지우기</button></div>';
+    }
+
+    h += '<h2 class="grouptitle">지금 많이 찾는 곳</h2>' + topTiles();
+
+    var groups = [
+      { k: 'ming', t: '명소 · 거리', list: PLACES.filter(function (p) { return p.cat === '명소' && p.region !== 'near'; }) },
+      { k: 'shop', t: '쇼핑 · 시장', list: PLACES.filter(function (p) { return p.cat === '쇼핑'; }) },
+      { k: 'walk', t: '산책 · 카페 거리', list: PLACES.filter(function (p) { return p.cat === '산책' && p.region !== 'near'; }) },
+      { k: 'food', t: '먹거리 · 카페', list: PLACES.filter(function (p) { return p.cat === '먹거리'; }).concat(FOODS) },
+      { k: 'trans', t: '공항 · 역', list: PLACES.filter(function (p) { return p.cat === '공항·역'; }) },
+      { k: 'near', t: '근교 당일치기', list: PLACES.filter(function (p) { return p.region === 'near'; }) },
+      { k: 'hosp', t: '긴급 병원', list: HOSPITAL_PLACES }
+    ];
+    groups.forEach(function (g) {
+      if (!g.list.length) return;
+      var full = !!state.open[g.k];
+      var show = full ? g.list : g.list.slice(0, 4);
+      markDist(show);
+      h += '<h2 class="grouptitle">' + g.t + ' <span class="gt-n">' + g.list.length + '</span></h2>' + show.map(cardFor).join('');
+      if (!full && g.list.length > 4) {
+        h += '<button class="morebtn" data-act="grp" data-g="' + g.k + '">' + g.t + ' ' + (g.list.length - 4) + '곳 더 보기 ›</button>';
+      }
+    });
+    return h;
   }
 
   /* ── 위급 ───────────────────────────────────── */
@@ -586,6 +966,7 @@
       { t: '회화', s: '택시·호텔·식당에서 쓸 문장', act: 'tab', tab: 'phrases' },
       { t: '교통', s: '공항에서 시내로 · 택시 요금 · 지하철', act: 'tab', tab: 'info' },
       { t: '내 숙소', s: h ? (h.name + ' · ' + (h.zh || '')) : '숙소를 등록하면 택시 버튼이 바로 붙어요', act: 'edit-hotel' },
+      { t: '업데이트 안내', s: '이번에 달라진 점 다시 보기', act: 'update-open' },
       { t: '홈 화면에 추가', s: '앱처럼 주소창 없이 열기', act: 'tab', tab: 'install' },
       { t: '정보와 출처', s: '기준일 ' + D.meta.updated, act: 'tab', tab: 'about' }
     ];
@@ -1276,7 +1657,7 @@
   function closeDish() { var el = $('#mdetail'); if (el) el.remove(); }
 
   /* ── 라우팅 ─────────────────────────────────── */
-  var state = { tab: 'home', q: '', cat: '전체', pcat: '전체' };
+  var state = { tab: 'home', q: '', cat: '전체', pcat: '전체', sort: 'rel', pos: null, posState: '', posAsking: false, online: null, onlineSeq: 0, open: {} };
   var VIEWS = {
     home: viewHome, places: viewPlaces, emergency: viewEmergency, more: viewMore,
     phrases: viewPhrases, info: viewInfo, install: viewInstall, about: viewAbout, menu: viewMenu
@@ -1288,12 +1669,13 @@
   }
   function render() {
     $('#main').innerHTML = VIEWS[state.tab]();
+    if (state.tab === 'places' && state.online && state.online.list && state.online.list.length) applyTr();
     var active = tabOf(state.tab);
     $$('.tab').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === active); });
   }
   function go(tab) {
     state.tab = tab;
-    if (tab !== 'places') { state.q = ''; }
+    if (tab !== 'places') { state.q = ''; state.online = null; }
     render();
     window.scrollTo(0, 0);
   }
@@ -1327,7 +1709,8 @@
     if (!name.trim() && !zh.trim()) { toast('숙소 이름이나 중국어 주소를 적어 주세요.'); return; }
     store.set('hotel', { name: name.trim(), zh: zh.trim(), note: note.trim() });
     closeEl('#hotelForm');
-    toast('숙소를 저장했어요.');
+    toast('숙소를 저장했어요. 주소 복사·택시 버튼이 바로 붙었어요.');
+    rebuildIndex();
     render();
   }
   function closeEl(sel) { var e = $(sel); if (e && e.parentNode) e.parentNode.removeChild(e); }
@@ -1348,14 +1731,15 @@
   // 외부 검색 결과·지도에서 고른 점을 앱의 장소 모양으로
   function extPlace(r, label) {
     return {
-      id: 'ext-' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5), ko: r.name || label || '고른 위치', zh: r.name || '',
+      id: 'ext-' + r.lat.toFixed(5) + ',' + r.lng.toFixed(5),
+      ko: r.nameKo || r.name || label || '고른 위치', zh: r.zh || r.name || '',
       addrZh: r.sub || '', addrKo: r.sub || '', lat: r.lat, lng: r.lng, wgs: { lat: r.lat, lng: r.lng }, ext: true
     };
   }
 
-  function openTrack(mode, placeId) {
+  function openTrack(mode, place) {
     T.mode = mode;
-    var p = placeId ? byId(placeId) : null;
+    var p = (place && typeof place === 'object') ? place : (place ? byId(place) : null);
     T.place = (p && (p.lat || p.wgs)) ? p : null;
     T.from = null;
     T.route = null; T.pos = null; T.err = ''; T.started = false; T.state = 'ready'; T.tooFar = false;
@@ -1742,8 +2126,8 @@
     out += '<div class="rt-s-sec">지도에서 찾은 곳' + (T.res.loading ? ' · 찾는 중…' : '') + '</div>';
     if (!T.res.loading && !online.length) out += '<div class="rt-s-empty">찾지 못했어요. 중국어 이름이나 다른 말로 찾아보세요.</div>';
     online.forEach(function (r, k) {
-      out += '<button class="rt-s-row" data-act="rt-pick-ext" data-k="' + k + '"><span class="ic">📌</span><span><b>' + esc(r.name) + '</b><small>' +
-        esc([r.sub, r.dist != null ? fmtDist(r.dist) : ''].filter(Boolean).join(' · ')) + '</small></span></button>';
+      out += '<button class="rt-s-row" data-act="rt-pick-ext" data-k="' + k + '"><span class="ic">📌</span><span><b>' + esc(r.nameKo || r.name) + '</b><small>' +
+        esc([r.zh && r.nameKo ? r.zh : '', r.catKo || '', r.sub, r.dist != null ? fmtDist(r.dist) : ''].filter(Boolean).join(' · ')) + '</small></span></button>';
     });
     var vs = NAV ? NAV.variants(q) : [];
     if (vs.length > 1) out += '<div class="rt-s-empty">검색어: ' + esc(vs.slice(0, 3).join(' / ')) + '</div>';
@@ -1761,7 +2145,7 @@
     if (!q || !NAV) return;
     var seq = ++T.searchSeq;
     searchTimer = setTimeout(function () {
-      NAV.search(q, T.pos || SH_CENTER).then(function (res) {
+      window.SHSearch.online(q, T.pos || SH_CENTER).then(function (res) {
         if (seq !== T.searchSeq) return;
         T.res.online = res; T.res.loading = false;
         var l = $('#rtList'); if (l) l.innerHTML = searchListHTML();
@@ -2402,10 +2786,73 @@
       case 'menu-unk-pg': { var uu = M.unknown[+el.getAttribute('data-i')]; if (uu) openUrl(papagoUrl(uu.zh)); break; }
       case 'menu-show': closeDish(); showZh({ label: '점원에게 보여 주는 화면', pre: '请给我这个 · 이거 주세요', zh: el.getAttribute('data-zh'), ko: el.getAttribute('data-ko'), kr: el.getAttribute('data-kr') || '' }); break;
       case 'menu-unk': { var u = M.unknown[+el.getAttribute('data-i')]; if (u) showZh({ label: '점원에게 보여 주는 화면', pre: '这是什么菜？ · 이건 무슨 요리예요?', zh: u.zh, ko: '사전에 없는 메뉴예요. 점원에게 물어보세요.' }); break; }
-      case 'cat': state.cat = el.getAttribute('data-cat'); state.q = ''; go('places'); break;
+      case 'cat': {
+        state.cat = el.getAttribute('data-cat'); state.q = ''; state.online = null; state.sort = 'rel';
+        if (state.cat === '내 주변') requestPos(false);
+        go('places');
+        break;
+      }
       case 'pcat': state.pcat = el.getAttribute('data-cat'); render(); break;
       case 'call': openUrl('tel:' + el.getAttribute('data-tel')); break;
-      case 'copy': copy(el.getAttribute('data-copy') || copyTextOf(p)); break;
+      case 'copy': {
+        var cp = el.getAttribute('data-copy');
+        if (cp) { copy(cp); break; }
+        copyPlace(p, el.getAttribute('data-kind') || 'full');
+        break;
+      }
+      case 'sort': state.sort = el.getAttribute('data-sort') === 'dist' ? 'dist' : 'rel'; render(); break;
+      case 'sug': {
+        state.q = el.getAttribute('data-q') || ''; state.cat = '전체'; state.sort = 'rel';
+        window.SHSearch.recent.add(state.q);
+        render(); scheduleOnline(state.q);
+        break;
+      }
+      case 'clear-q': {
+        state.q = ''; state.online = null; state.onlineSeq = (state.onlineSeq || 0) + 1;
+        clearTimeout(onlineTimer); render();
+        var qi = $('#q'); if (qi) { try { qi.focus(); } catch (e) { } }
+        break;
+      }
+      case 'near': requestPos(true); break;
+      case 'fav': {
+        if (!p) break;
+        var fon = window.SHSearch.fav.toggle(p.id);
+        toast(fon ? '★ 즐겨찾기에 넣었어요.' : '즐겨찾기에서 뺴어요.');
+        render();
+        break;
+      }
+      case 'grp': { var gk = el.getAttribute('data-g'); state.open[gk] = !state.open[gk]; render(); break; }
+      case 'rec-open': {
+        var rp = byId(id);
+        if (rp) copyPlace(rp, 'full');
+        else toast('그 장소 정보가 남아 있지 않아요. 복사 버튼을 눌러 주세요.');
+        break;
+      }
+      case 'rec-clear': window.SHSearch.copied.clear(); render(); toast('최근 복사 기록을 지웠어요.'); break;
+      case 'cs-close': closeCopySheet(); break;
+      case 'cs-recopy': if (COPY_CUR && COPY_CUR.p) copyPlace(COPY_CUR.p, el.getAttribute('data-kind') || 'full'); break;
+      case 'cs-didi': openUrl('diditaxi://'); break;
+      case 'cs-amap': {
+        var cq = COPY_CUR ? (COPY_CUR.p ? (COPY_CUR.p.zh || COPY_CUR.p.ko || COPY_CUR.text) : COPY_CUR.text) : '';
+        openUrl('https://uri.amap.com/search?keyword=' + enc(cq) + '&city=上海&callnative=1&src=shanghai-trip');
+        break;
+      }
+      case 'ext-copy': { var er = extAt(el.getAttribute('data-k')); if (er) copyExt(er); break; }
+      case 'ext-show': {
+        var es = extAt(el.getAttribute('data-k'));
+        if (es) showZh({ pre: '师傅您好，请带我去：', zh: [es.sub, es.zh || es.name].filter(Boolean).join(' '), ko: (es.nameKo || es.catKo || '') + ' · 이 화면을 기사님께 보여 주세요' });
+        break;
+      }
+      case 'ext-dest': { var ed = extAt(el.getAttribute('data-k')); if (ed) openTrack('walk', extAsPlace(ed)); break; }
+      case 'ext-amap': {
+        var ea = extAt(el.getAttribute('data-k'));
+        if (ea) openUrl('https://uri.amap.com/search?keyword=' + enc(ea.zh || ea.name) + '&city=上海&callnative=1&src=shanghai-trip');
+        break;
+      }
+      case 'amap-q': openUrl('https://uri.amap.com/search?keyword=' + enc(el.getAttribute('data-q') || '') + '&city=上海&callnative=1&src=shanghai-trip'); break;
+      case 'papago-q': openUrl('https://papago.naver.com/?sk=ko&tk=zh-CN&st=' + enc(el.getAttribute('data-q') || '')); break;
+      case 'update-close': closeUpdate(); break;
+      case 'update-open': showUpdate(true); break;
       case 'show-zh':
         if (!p) break;
         showZh({ pre: '师傅您好，请带我去：', zh: copyTextOf(p), zh2: p.ko, ko: p.ko + ' · 이 화면을 기사님께 보여 주세요' });
@@ -2505,7 +2952,7 @@
       case 'edit-hotel': editHotel(); break;
       case 'save-hotel': saveHotel(); break;
       case 'close-hotel': closeEl('#hotelForm'); break;
-      case 'del-hotel': store.del('hotel'); closeEl('#hotelForm'); toast('숙소를 삭제했어요.'); render(); break;
+      case 'del-hotel': store.del('hotel'); closeEl('#hotelForm'); toast('숙소를 삭제했어요.'); rebuildIndex(); render(); break;
       case 'zh-close': closeZh(); break;
       case 'zh-copy': copy(el.getAttribute('data-copy'), '중국어를 복사했어요. 붙여넣으세요.'); break;
       case 'a2hs-close': store.set('a2hsOff', Date.now()); $('#a2hs').hidden = true; break;
@@ -2544,13 +2991,37 @@
     }
   });
 
+  var listTimer = null;
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'rtq') { onSearchInput(e.target.value); return; }
     if (e.target && e.target.id === 'menuq') { M.q = e.target.value; var bk = $('#menuBook'); if (bk) bk.innerHTML = menuBookList(); return; }
     if (!e.target || e.target.id !== 'q') return;
     state.q = e.target.value;
-    var list = $('#plist');
-    if (list) list.innerHTML = placeList();
+    var qv = (state.q || '').trim();
+    // 지우기 버튼 붙였다 뗐다
+    var wrap = e.target.parentNode;
+    if (wrap && wrap.classList && wrap.classList.contains('searchwrap')) {
+      var cb = wrap.querySelector('.clearq');
+      if (qv && !cb) {
+        var b = document.createElement('button');
+        b.className = 'clearq'; b.setAttribute('data-act', 'clear-q'); b.setAttribute('aria-label', '지우기'); b.textContent = '×';
+        wrap.appendChild(b);
+      } else if (!qv && cb) cb.remove();
+    }
+    clearTimeout(listTimer);
+    listTimer = setTimeout(function () {
+      var list = $('#plist');
+      if (list) list.innerHTML = placeList();
+    }, qv ? 120 : 0);
+    if (!qv) { state.online = null; state.onlineSeq = (state.onlineSeq || 0) + 1; clearTimeout(onlineTimer); }
+    else scheduleOnline(qv);
+  });
+  // 검색어는 입력이 멈추고 잠시 지나면 '최근 검색'에 남겨요
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'q') {
+      var v = (e.target.value || '').trim();
+      if (v.length >= 2) window.SHSearch.recent.add(v);
+    }
   });
 
   /* ── PWA ────────────────────────────────────── */
@@ -2605,6 +3076,7 @@
   }
 
   function boot() {
+    rebuildIndex();
     render();
     setupSW();
     setNet();
@@ -2612,7 +3084,8 @@
     setInterval(tickClock, 20000);
     window.addEventListener('online', setNet);
     window.addEventListener('offline', setNet);
-    if (!standalone) setTimeout(function () { showA2HS(false); }, isIOS ? 1600 : 2600);
+    if (!standalone) setTimeout(function () { showA2HS(false); }, isIOS ? 2200 : 3200);
+    setTimeout(function () { showUpdate(false); }, 1100);
     if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', function () { draw(); });
   }
 

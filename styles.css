@@ -618,3 +618,129 @@ ol.bullet li{margin-bottom:7px}
 .mchip.warn{color:#8a5a00;background:#fff6e0;border-color:#f0dca8}
 .md-kr{font-size:17px;font-weight:800;color:var(--accent);margin-top:4px}
 .md-info .md-warn{background:#fff6e0}
+
+/* ══════════════════════════════════════════════════════════
+   2026-12-12 장소 검색 · 주소 복사 업그레이드
+   ══════════════════════════════════════════════════════════ */
+
+/* 장소 카드: 한국어 이름 크게 · 중국어 이름/주소 또렷하게 */
+.pc-name{flex:1;min-width:0}
+.pc-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.zh-name{
+  display:block;width:100%;margin:3px 0 0;padding:0;text-align:left;
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:19px;font-weight:700;letter-spacing:.01em;color:var(--ink);line-height:1.35;word-break:break-word;
+}
+.zh-addr{
+  margin-top:3px;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:13px;color:var(--muted);line-height:1.5;word-break:break-word;
+}
+.dist{
+  flex:none;font-size:12px;font-weight:800;color:var(--accent);
+  background:color-mix(in srgb, var(--accent) 10%, var(--card));
+  border:1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius:999px;padding:2px 8px;
+}
+.pc-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pc-tags span{font-size:12px;color:var(--ink-2);background:var(--card-2);border:1px solid var(--line);border-radius:8px;padding:2px 8px}
+.fav-btn{
+  flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card-2);
+  color:var(--muted);font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;
+}
+.fav-btn.on{color:#f0a500;border-color:#f0c46a;background:#fff8e6}
+@media (prefers-color-scheme: dark){.fav-btn.on{background:#2a2417;border-color:#4a3d1f;color:#ffce54}}
+
+/* 복사 버튼 줄 */
+.copyrow{display:grid;grid-template-columns:1fr auto;gap:8px;margin:2px 0 8px}
+.copybig{
+  display:flex;align-items:center;justify-content:center;gap:6px;min-height:50px;padding:0 14px;
+  border-radius:13px;font-weight:800;font-size:15px;letter-spacing:-.01em;
+  background:color-mix(in srgb, var(--accent) 10%, var(--card));
+  border:1px solid color-mix(in srgb, var(--accent) 40%, transparent);color:var(--accent);
+}
+.copybig:active{opacity:.85}
+
+/* 검색 결과 상단 */
+.res-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 8px}
+.res-n{font-size:13px;font-weight:800;color:var(--muted)}
+.sorttog{display:flex;gap:4px;background:var(--card-2);border:1px solid var(--line);border-radius:999px;padding:3px}
+.sorttog .st{font-size:12px;font-weight:800;color:var(--muted);padding:6px 10px;border-radius:999px;min-height:32px}
+.sorttog .st.on{background:var(--ink);color:var(--bg)}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.gt-n{font-size:11px;font-weight:800;color:var(--muted);opacity:.8;margin-left:4px}
+.center{text-align:center}
+.morebtn{
+  display:block;width:100%;margin:2px 0 10px;padding:14px;border-radius:14px;
+  background:var(--card);border:1px dashed var(--line);color:var(--accent);font-weight:800;font-size:14px;text-align:center;
+}
+
+/* 안내 카드 · 내 주변 CTA · 최근 복사 */
+.card.intent{border-color:color-mix(in srgb, var(--accent) 35%, transparent);background:color-mix(in srgb, var(--accent) 6%, var(--card))}
+.card.intent b{font-size:15px}
+.card.intent .small{margin-top:4px}
+.nearcta{display:flex;align-items:center;gap:12px;text-align:left}
+.nearcta .nc-t{flex:1;display:flex;flex-direction:column;gap:2px}
+.nearcta .nc-t b{font-size:16px}
+.nearcta .arrow{color:var(--muted);font-size:20px}
+.reclist{padding:8px 10px}
+.recrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.recrow:last-of-type{border-bottom:0}
+.recmain{flex:1;min-width:0;text-align:left;padding:4px 2px}
+.recmain b{display:block;font-size:15px}
+.recmain .zh-sub{font-size:12px}
+.recrow .mini{
+  flex:none;font-size:12px;font-weight:800;color:var(--accent);
+  padding:8px 12px;border-radius:10px;border:1px solid var(--line);min-height:38px;background:var(--card-2);
+}
+.reclist .linkbtn{margin-top:6px}
+
+/* 지도(오픈스트리트맵)에서 찾은 결과 */
+.badge-osm{flex:none;font-size:10px;font-weight:800;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:3px 7px;align-self:flex-start}
+.tr-line{font-size:12px;color:var(--accent);margin-top:4px;line-height:1.4}
+.card.ext{border-left:3px solid color-mix(in srgb, var(--accent) 55%, transparent)}
+
+/* 검색창 지우기 버튼 */
+.searchwrap{position:relative}
+.searchwrap input{padding-right:44px}
+.clearq{
+  position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  width:40px;height:40px;border-radius:50%;font-size:22px;line-height:1;color:var(--muted);
+  background:var(--card-2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+}
+
+/* 복사 확인 시트 */
+.copysheet{position:fixed;inset:0;z-index:90;display:flex;align-items:flex-end;justify-content:center}
+.cs-bg{position:absolute;inset:0;background:rgba(6,12,20,.5);opacity:0;transition:opacity .22s}
+.cs-card{
+  position:relative;width:100%;max-width:620px;background:var(--card);border-radius:22px 22px 0 0;
+  padding:16px 18px calc(16px + var(--safe-b));transform:translateY(100%);transition:transform .26s cubic-bezier(.2,.8,.2,1);
+  max-height:92vh;overflow-y:auto;
+}
+.copysheet.on .cs-bg{opacity:1}
+.copysheet.on .cs-card{transform:none}
+.cs-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.cs-top b{font-size:18px;letter-spacing:-.02em}
+.cs-x{width:40px;height:40px;border-radius:50%;background:var(--card-2);border:1px solid var(--line);font-size:22px;line-height:1;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.cs-what{font-size:12px;font-weight:800;color:var(--muted);margin-bottom:6px}
+.cs-text{
+  width:100%;border:1px solid var(--line);border-radius:14px;background:var(--card-2);color:var(--ink);
+  padding:12px 14px;font-size:19px;line-height:1.5;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  resize:none;word-break:break-word;
+}
+.cs-ko{margin-top:8px;font-size:15px;font-weight:700}
+.cs-card .small{margin-top:8px}
+
+/* 업데이트 안내 */
+.updmodal{position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:20px}
+.um-bg{position:absolute;inset:0;background:rgba(6,12,20,.55);opacity:0;transition:opacity .22s}
+.um-card{
+  position:relative;width:100%;max-width:460px;background:var(--card);border-radius:22px;padding:22px 20px 18px;
+  box-shadow:0 18px 60px rgba(0,0,0,.28);transform:translateY(12px) scale(.98);opacity:0;transition:all .24s cubic-bezier(.2,.8,.2,1);
+  max-height:88vh;overflow-y:auto;
+}
+.updmodal.on .um-bg{opacity:1}
+.updmodal.on .um-card{transform:none;opacity:1}
+.um-badge{display:inline-block;font-size:11px;font-weight:800;color:var(--accent);background:color-mix(in srgb, var(--accent) 12%, var(--card));border-radius:999px;padding:4px 10px;margin-bottom:8px}
+.um-card h2{font-size:21px;letter-spacing:-.03em;margin-bottom:12px}
+.um-line{font-size:14px;line-height:1.62;color:var(--ink-2);margin-bottom:10px}
+.um-line b{color:var(--ink)}
