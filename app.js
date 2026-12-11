@@ -546,7 +546,11 @@
         var e2 = document.querySelector('[data-trk="' + i + '"]');
         var s2 = document.querySelector('[data-trs="' + i + '"]');
         if (!e2) return;
-        if (ko) { e2.textContent = ko; if (s2) s2.textContent = '중국어 이름을 한국어로 옮긴 것 (읽기 도움)'; }
+        if (ko) {
+          e2.textContent = ko;
+          if (s2) s2.textContent = '중국어 이름을 한국어로 옮긴 것 (읽기 도움)';
+          try { if (state.online && state.online.list[i]) state.online.list[i].nameKo = ko; } catch (e3) { }
+        }
         else if (s2) s2.textContent = '한국어 표기가 없어요 · 중국어 이름을 기사님께 보여 주세요';
       });
     });
