@@ -256,7 +256,7 @@ window.SHSearch = (function () {
     { w: ['쇼핑', '백화점', '몰'], q: '商场', label: '쇼핑', note: '', ids: ['nanjing', 'xintiandi', 'jingankerry', 'ganghui', 'dayuecheng', 'qiantan', 'jiuguang'] },
     { w: ['공항', '비행기', 'airport'], q: '机场', label: '공항', note: '', ids: ['pudong', 'hongqiao-airport', 'longyang'] },
     { w: ['기차', '고속철', '열차', 'ktx'], q: '火车站', label: '기차역', note: '', ids: ['hongqiao-rail', 'shanghai-station', 'shanghai-south', 'suzhou-station', 'hangzhou-east'] },
-    { w: ['지하철', '메트로', '전철', 'subway', 'metro'], q: '地铁站', label: '지하철역', note: '가까운 역을 찾아 드려요. 2호선이 여행자에게 가장 편해요.', ids: [] },
+    { w: ['지하철', '메트로', '전철', 'subway', 'metro'], q: '地铁站', label: '지하철역', note: '가까운 역을 찾아 드려요. 2호선이 여행자에게 가장 편해요.', ids: ['longyang', 'peoplesq', 'hongqiao-rail', 'shanghai-station', 'jingan'] },
     { w: ['택시', '디디', '카카오택시', '호출'], q: '', label: '택시', note: '아래 장소에서 [택시 모드]를 누르면 중국어 주소가 복사돼요.', ids: ['pudong', 'hongqiao-airport', 'bund'] },
     { w: ['환전', '돈', '현금', 'atm'], q: '外币兑换', label: '환전·현금', note: '공항·은행·호텔에서 환전해요. 알리페이에 한국 카드를 등록하면 현금이 거의 필요 없어요.', ids: [] },
     { w: ['마사지', '발마사지', '스파'], q: '足疗', label: '마사지', note: '', ids: [] },
@@ -332,13 +332,16 @@ window.SHSearch = (function () {
     if (!qn) return { qty: '', items: [], related: [], suggestions: [], exact: 0, intent: null };
     var tokens = tokensOf(raw);
     var intent = intentOf(qn);
-    var matchedAreas = AREAS.filter(function (a) {
-      if (!a.keys || !a.keys.length) return false;
+    var matchedAreas = [];
+    AREAS.forEach(function (a) {
+      if (!a.keys || !a.keys.length) return;
       for (var i = 0; i < a.keys.length; i++) {
         var k = norm(a.keys[i]);
-        if (k && (k === qn || qn.indexOf(k) >= 0 || (k.indexOf(qn) >= 0 && qn.length >= 2))) return true;
+        if (k && (k === qn || qn.indexOf(k) >= 0 || (k.indexOf(qn) >= 0 && qn.length >= 2))) {
+          matchedAreas.push({ ko: a.ko, __key: k, len: k.length });
+          return;
+        }
       }
-      return false;
     });
     var scored = [];
     for (var i = 0; i < ENTRIES.length; i++) {
@@ -348,6 +351,7 @@ window.SHSearch = (function () {
       if (matchedAreas.length && e.district) {
         for (var ai = 0; ai < matchedAreas.length; ai++) {
           var an = norm(matchedAreas[ai].ko);
+          if (norm(matchedAreas[ai].__key || '').length < Math.ceil(qn.length * 0.6) && qn !== norm(matchedAreas[ai].__key)) continue;
           if (an === norm(e.district) || norm(e.district).indexOf(an) >= 0) { sc = Math.max(sc, 0.66); break; }
         }
       }
@@ -377,10 +381,11 @@ window.SHSearch = (function () {
     if (items.length) related = relatedOf(items, items.map(function (r) { return r.p.id; }));
     // 정확히 맞는 곳이 없거나 적으면 비슷한 곳을 앞에 세워요
     var exact = scored.filter(function (r) { return r.score >= 0.9; }).length;
-    if (!items.length && weak.length) {
+    if (!items.length && weak.length && !intent) {
       items = weak.slice(0, 8);
       weak = [];
     }
+    weak = weak.filter(function (w) { return w.score >= 0.45; });
     if (weak.length && items.length < 12) items = items.concat(weak.slice(0, 12 - items.length));
     var used = {};
     items.forEach(function (it) { used[it.p.id] = 1; });
@@ -682,6 +687,12 @@ window.SHSearch = (function () {
     if (!raw || !navigator.onLine) return Promise.resolve([]);
     var c = near || CENTER;
     var qs = variants(raw).slice(0, 3);
+    var it = intentOf(norm(raw));
+    if (it && it.q) {
+      if (!qs.length || !hasHanzi(qs[0])) qs.unshift(it.q);
+      else qs.push(it.q);
+    }
+    qs = qs.slice(0, 3);
     if (!qs.length) return Promise.resolve([]);
     // 오픈스트리트맵 두 곳에 동시에 물어봐요:
     //  Photon = 중국어 이름·분류가 잘 나오고, Nominatim = 중국어/한국어 이름(namedetails)이 붙어 나와요.
