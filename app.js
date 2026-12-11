@@ -514,7 +514,10 @@
       '<div class="pc-title"><span data-trk="' + i + '">' + esc(title) + '</span>' + (r.dist != null ? '<span class="dist">📍 ' + fmtDist(r.dist) + '</span>' : '') + '</div>' +
       '<div class="zh-name">' + esc(zn) + '</div>' +
       '<div class="tr-line" data-trs="' + i + '"></div>' +
-      (r.catKo || r.districtKo ? '<div class="pc-tags"><span>' + esc([r.catKo, r.districtKo].filter(Boolean).join(' · ')) + '</span></div>' : '') +
+      '<div class="pc-tags">' +
+      (r.catKo || r.districtKo ? '<span>' + esc([r.catKo, r.districtKo].filter(Boolean).join(' · ')) + '</span>' : '') +
+      (!window.SHSearch.hasHanzi(zn) ? '<span>영문 이름 · 중국어 주소 없음</span>' : '') +
+      '</div>' +
       (r.sub ? '<div class="zh-addr">' + esc(String(r.sub).slice(0, 70)) + '</div>' : '') +
       '</div><span class="badge-osm">지도</span></div>' +
       '<div class="copyrow">' +
@@ -820,7 +823,8 @@
         var p = byId(it.id);
         var txt = [it.addrZh, it.zh].filter(Boolean).join(' ') || it.zh || it.ko;
         return '<div class="recrow">' +
-          '<button class="recmain" data-act="rec-open" data-id="' + esc(it.id) + '"><b>' + esc(it.ko || '') + '</b><span class="zh-sub">' + esc(it.zh || '') + '</span></button>' +
+          '<button class="recmain" data-act="rec-open" data-id="' + esc(it.id) + '"><b>' + esc(it.ko || '') + '</b>' +
+          (it.zh && it.zh !== it.ko ? '<span class="zh-sub">' + esc(it.zh) + '</span>' : '') + '</button>' +
           '<button class="mini" data-act="copy" data-copy="' + esc(txt) + '">복사</button></div>';
       }).join('') + '<button class="linkbtn" data-act="rec-clear">기록 지우기</button></div>';
     }

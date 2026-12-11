@@ -724,6 +724,9 @@ window.SHSearch = (function () {
         if (ca !== cb) return ca - cb;
         return a.dist - b.dist;
       });
+      // 가까운 결과가 있는데 아주 먼 곳(60km 밖)이 섞이면 빼요 (항저우·쑤저우를 찾을 땐 그대로 둠)
+      var anyNear = out.some(function (r) { return r.dist < 30000; });
+      if (anyNear) out = out.filter(function (r) { return r.dist < 60000; });
       return out.slice(0, 10);
     });
   }
